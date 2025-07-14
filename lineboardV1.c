@@ -5,8 +5,12 @@
 #include "hardware/watchdog.h"
 #include "hardware/irq.h"
 #include "hardware/adc.h"
+#include "pb.h"
+#include "pb_encode.h"
+#include "pb_decode.h"
 // custom libraries
 #include "multiplexer.h"
+#include "linedatapacket.pb.h"
 
 // defines
 #define SLAVE_ADDR 0x2D

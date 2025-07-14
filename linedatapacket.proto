@@ -1,0 +1,17 @@
+syntax = "proto3";
+// NOTE: Unlike UART, we need to find a way to predetermine the packet size to make sure they are uniform
+// Or we could always use the fifo library I made
+// serialise (encode) the data and then send it to the rp2040 
+message LineData {
+    // the return vector can be computed with the OPPOSITE of the line vector
+    uint32 rawdata = 1;
+    // line vector components, MUST BE SIGNED
+    int32 linex = 2;
+    int32 liney = 3;
+}
+
+message LineConfig {
+    uint32 brightness = 1;
+    uint32 colour = 2; // given in the form of [R][G][B][0b00000000], where the last 8 bits are empty
+    int32 threshold = 3; // the detection threshold for the line
+}
