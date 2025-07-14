@@ -29,14 +29,31 @@ volatile uint32_t * const I2C0_INTR_MASK = (volatile uint32_t * const) (I2C0_BAS
 volatile uint32_t * const I2C0_CLR_RD_REQ = (volatile uint32_t * const) (I2C0_BASE + 0x50);
 // data buffers
 // realistically should be created dynamically, but use this for now
-static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
-static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
+static uint8_t* tx_buffer; // TX buffer
+static uint8_t* rx_buffer; // RX buffer
 uint8_t pointer_tx = 0; // Pointer for TX buffer
 uint8_t pointer_rx = 0; // Pointer for RX buffer
 
 
 void i2c0_irq_handler(){
-
+    uint32_t intr_stat = *I2C0_INTR_STAT; // Read the interrupt status register
+    if(intr_stat & I2C_INTR_STAT_RX_FULL){
+        uint32_t data = *I2C0_DATA_CMD; // Read the data from the I2C register
+        if(data & I2C_DATA_CMD_FIRST_BYTE){
+            uint8_t size_rx = (uint8_t) (data & I2C_DATA_CMD_DATA); // First byte is the length of the data to be sent in bytes
+            rx_buffer = (uint8_t*) malloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
+        }else{
+            rx_buffer[pointer_rx] = (uint8_t) (data & I2C_DATA_CMD_DATA); // Read the data into the RX buffer
+            pointer_rx++;
+        }
+    }
+    if(intr_stat & I2C_INTR_STAT_READ_REQ){
+        if(pointer_tx > 0){ // If there is data to be sent
+            *I2C0_DATA_CMD = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+            *I2C0_CLR_RD_REQ;
+            pointer_tx++; // Increment the pointer
+        }
+    }
 }
 
 int main(){
@@ -81,6 +98,10 @@ int main(){
         if(watchdog_caused_reboot()){
             // If last reboot cause by watch dog, error handling here
         }
+
+        // creating the TX buffer
+        // You need to evaluate the length of the data serialised by nanopb and then allocate the memory for the TX buffer
+        tx_buffer = (uint8_t*) calloc();
     }
     return 0;
 }
