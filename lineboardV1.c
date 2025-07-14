@@ -13,6 +13,8 @@
 #define I2C_SDA
 #define I2C_SCL
 #define LINE_INPUT
+#define RX_BUFFER_MAX_SIZE 256
+#define TX_BUFFER_MAX_SIZE 256
 // Declare the bits in the registers we use
 #define I2C_DATA_CMD_FIRST_BYTE 0x00000800
 #define I2C_DATA_CMD_DATA       0x000000ff
@@ -20,6 +22,17 @@
 #define I2C_INTR_STAT_RX_FULL   0x00000004
 #define I2C_INTR_MASK_READ_REQ  0x00000020
 #define I2C_INTR_MASK_RX_FULL   0x00000004
+// I2C Hardware registers
+volatile uint32_t * const I2C0_DATA_CMD = (volatile uint32_t * const) (I2C0_BASE + 0x10);
+volatile uint32_t * const I2C0_INTR_STAT = (volatile uint32_t * const) (I2C0_BASE + 0x1c);
+volatile uint32_t * const I2C0_INTR_MASK = (volatile uint32_t * const) (I2C0_BASE + 0x30);
+volatile uint32_t * const I2C0_CLR_RD_REQ = (volatile uint32_t * const) (I2C0_BASE + 0x50);
+// data buffers
+// realistically should be created dynamically, but use this for now
+static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
+static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
+uint8_t pointer_tx = 0; // Pointer for TX buffer
+uint8_t pointer_rx = 0; // Pointer for RX buffer
 
 
 void i2c0_irq_handler(){
