@@ -1,0 +1,73 @@
+#include <stdio.h>
+#include "pico/stdlib.h"
+#include "hardware/i2c.h"
+#include "hardware/pio.h"
+#include "hardware/watchdog.h"
+#include "hardware/irq.h"
+#include "hardware/adc.h"
+// custom libraries
+#include "multiplexer.h"
+
+// defines
+#define SLAVE_ADDR 0x2D
+#define I2C_SDA
+#define I2C_SCL
+#define LINE_INPUT
+// Declare the bits in the registers we use
+#define I2C_DATA_CMD_FIRST_BYTE 0x00000800
+#define I2C_DATA_CMD_DATA       0x000000ff
+#define I2C_INTR_STAT_READ_REQ  0x00000020
+#define I2C_INTR_STAT_RX_FULL   0x00000004
+#define I2C_INTR_MASK_READ_REQ  0x00000020
+#define I2C_INTR_MASK_RX_FULL   0x00000004
+
+
+void i2c0_irq_handler(){
+
+}
+
+int main(){
+    stdio_init_all();
+
+    // initialise all peripherals needed
+    // i2c peripheral
+    i2c_init(i2c0, 400000); // 400000 khz
+    gpio_set_function(I2C_SDA, GPIO_FUNC_I2C);
+    gpio_set_function(I2C_SCL, GPIO_FUNC_I2C);
+    gpio_pull_up(I2C_SDA); // note, there are external 10k pullups, but this can still be enabled
+    gpio_pull_up(I2C_SCL);
+    i2c_set_slave_mode(); // turn to slave mode
+
+    // Interrupts
+    // Enable I2C IRQ
+    irq_set_exclusive_handler(I2C0_IRQ, i2c0_irq_handler); // Link our ISR
+    irq_set_enabled(I2C0_IRQ, true);
+    
+    // WDT
+    // Enable watchdog timer
+    watchdog_enable(250, 1); // Needs to be fed every 250ms
+
+    // ADC
+    // Init ADC
+    adc_init();
+    adc_gpio_init(LINE_INPUT);
+    adc_select_input(); // Select the ADC pin we use
+    const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
+
+    for(;;){
+        /*  Main Loop   */
+        watchdog_update(); // Feed the watch dog
+
+        /*
+        Logic:
+        1. Toggles through all of the MUX pin configurations for BOTH multiplexers and saves them to a buffer
+        2. Process the value and copy to the dedicated RX and TX buffers
+        You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
+        */
+
+        if(watchdog_caused_reboot()){
+            // If last reboot cause by watch dog, error handling here
+        }
+    }
+    return 0;
+}

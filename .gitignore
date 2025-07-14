@@ -1,0 +1,9 @@
+build
+!.vscode/*
+*.ninja
+*.cmake
+generated
+CMakeFiles
+pico-sdk
+compile_commands.json
+*.ld
