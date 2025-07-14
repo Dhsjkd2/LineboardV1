@@ -10,9 +10,10 @@
 
 // defines
 #define SLAVE_ADDR 0x2D
-#define I2C_SDA
-#define I2C_SCL
-#define LINE_INPUT
+#define I2C_SDA 15
+#define I2C_SCL 14
+#define LINE_INPUT1 0
+#define LINE_INPUT2 1
 #define RX_BUFFER_MAX_SIZE 256
 #define TX_BUFFER_MAX_SIZE 256
 // Declare the bits in the registers we use
@@ -66,7 +67,7 @@ int main(){
     gpio_set_function(I2C_SCL, GPIO_FUNC_I2C);
     gpio_pull_up(I2C_SDA); // note, there are external 10k pullups, but this can still be enabled
     gpio_pull_up(I2C_SCL);
-    i2c_set_slave_mode(); // turn to slave mode
+    i2c_set_slave_mode(i2c0, true, SLAVE_ADDR); // turn to slave mode
 
     // Interrupts
     // Enable I2C IRQ
@@ -80,7 +81,8 @@ int main(){
     // ADC
     // Init ADC
     adc_init();
-    adc_gpio_init(LINE_INPUT);
+    adc_gpio_init(LINE_INPUT1);
+    adc_gpio_init(LINE_INPUT2);
     adc_select_input(); // Select the ADC pin we use
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
 
