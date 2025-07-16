@@ -4,6 +4,8 @@ if /I "%1" == "clean" (
     rmdir /s /q build
 )
 
+:: if /I "%2" == "update" ()
+
 REM Create new build folder
 mkdir build
 
