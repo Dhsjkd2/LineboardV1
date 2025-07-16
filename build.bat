@@ -1,6 +1,8 @@
 @echo off
 REM Clean build folder
-rmdir /s /q build
+if /I "%1" == "clean" (
+    rmdir /s /q build
+)
 
 REM Create new build folder
 mkdir build
