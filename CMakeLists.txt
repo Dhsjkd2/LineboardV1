@@ -35,7 +35,10 @@ pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(lineboardV1 lineboardV1.c multiplexer.c)
+add_executable(lineboardV1 
+    lineboardV1.c 
+    multiplexer.c
+)
 
 pico_set_program_name(lineboardV1 "lineboardV1")
 pico_set_program_version(lineboardV1 "0.1")
