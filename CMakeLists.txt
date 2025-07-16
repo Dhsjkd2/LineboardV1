@@ -36,15 +36,13 @@ pico_sdk_init()
 # Add executable. Default name is the project name, version 0.1
 
 add_executable(lineboardV1 
-    lineboardV1.c 
-    multiplexer.c
+    src/lineboardV1.c 
+    src/multiplexer.c
 )
 
 pico_set_program_name(lineboardV1 "lineboardV1")
 pico_set_program_version(lineboardV1 "0.1")
 
-# Generate PIO header
-pico_generate_pio_header(lineboardV1 ${CMAKE_CURRENT_LIST_DIR}/blink.pio)
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(lineboardV1 0)
@@ -57,13 +55,15 @@ target_link_libraries(lineboardV1
 # Add the standard include files to the build
 target_include_directories(lineboardV1 PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}
+        src
 )
 
 # Add any user requested libraries
 target_link_libraries(lineboardV1 
         hardware_i2c
-        hardware_pio
         hardware_watchdog
+        hardware_adc
+        hardware_irq
         )
 
 pico_add_extra_outputs(lineboardV1)
