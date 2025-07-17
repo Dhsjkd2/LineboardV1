@@ -100,7 +100,6 @@ int main(){
     adc_init();
     adc_gpio_init(LINE_INPUT1);
     adc_gpio_init(LINE_INPUT2);
-    adc_select_input(); // Select the ADC pin we use
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
     int linethreshold;
     // Data struct
@@ -121,6 +120,7 @@ int main(){
         */
        uint32_t data_stream = 0; // contains a serialised data string where each bit corresponds to the status of a sensor unit
         // mux 1: SS1 - SS4
+        adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
             gpio_put(SS1, select_configs[i][0]);
             gpio_put(SS2, select_configs[i][1]);
@@ -131,6 +131,7 @@ int main(){
             (data_stream << i) | detected; // set the ith sensor to be this
         }
         // mux 2L SS5 - SS8
+        adc_select_input(1); // Select the ADC pin to MUX 2
         for (uint8_t i = 0; i < 16; i++){
             gpio_put(SS5, select_configs[i][0]);
             gpio_put(SS6, select_configs[i][1]);
