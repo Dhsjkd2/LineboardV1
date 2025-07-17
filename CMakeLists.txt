@@ -43,6 +43,15 @@ add_executable(lineboardV1
     src/pb_encode.c
     src/linedatapacket.pb.c
 )
+# add FreeRTOS library
+add_library(FreeRTOS
+
+)
+
+# compile the library
+target_include_directories(FreeRTOS
+
+)
 
 pico_set_program_name(lineboardV1 "lineboardV1")
 pico_set_program_version(lineboardV1 "0.1")

@@ -20,6 +20,14 @@
 #define LINE_INPUT2 1
 #define RX_BUFFER_MAX_SIZE 256
 #define TX_BUFFER_MAX_SIZE 256
+#define SS1
+#define SS2
+#define SS3
+#define SS4
+#define SS5
+#define SS6
+#define SS7
+#define SS8
 // Declare the bits in the registers we use
 #define I2C_DATA_CMD_FIRST_BYTE 0x00000800
 #define I2C_DATA_CMD_DATA       0x000000ff
@@ -108,6 +116,15 @@ int main(){
         2. Process the value and copy to the dedicated RX and TX buffers
         You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
         */
+        // mux 1
+        for(uint8_t i = 0; i < 16; i++){
+            gpio_put()
+        }
+
+        // mux 2
+        for (uint8_t i = 0; i < 16; i++){
+
+        }
 
         if(watchdog_caused_reboot()){
             // If last reboot cause by watch dog, error handling here

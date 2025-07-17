@@ -3,8 +3,7 @@ REM Clean build folder
 if /I "%1" == "clean" (
     rmdir /s /q build
 )
-
-:: if /I "%2" == "update" ()
+::if /I "%2" == "flash" ()
 
 REM Create new build folder
 mkdir build
