@@ -116,14 +116,21 @@ int main(){
         2. Process the value and copy to the dedicated RX and TX buffers
         You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
         */
-        // mux 1
+        // mux 1: SS1 - SS4
         for(uint8_t i = 0; i < 16; i++){
-            gpio_put()
+            gpio_put(SS1, select_configs[i][0]);
+            gpio_put(SS2, select_configs[i][1]);
+            gpio_put(SS3, select_configs[i][2]);
+            gpio_put(SS4, select_configs[i][3]);
+            // READ FUNCTION
         }
 
-        // mux 2
+        // mux 2L SS5 - SS8
         for (uint8_t i = 0; i < 16; i++){
-
+            gpio_put(SS5, select_configs[i][0]);
+            gpio_put(SS6, select_configs[i][1]);
+            gpio_put(SS7, select_configs[i][2]);
+            gpio_put(SS8, select_configs[i][3]);
         }
 
         if(watchdog_caused_reboot()){
