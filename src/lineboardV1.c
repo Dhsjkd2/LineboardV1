@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
@@ -46,6 +47,16 @@ static uint8_t* tx_buffer; // TX buffer
 static uint8_t* rx_buffer; // RX buffer
 uint8_t pointer_tx = 0; // Pointer for TX buffer
 uint8_t pointer_rx = 0; // Pointer for RX buffer
+
+// sensor angles
+const float sense_pos[] = {
+    11.25f, 22.5f, 33.75f, 45.0f, 56.25f, 67.5f,
+    78.75f, 90.0f, 101.25f, 112.5f, 123.75f, 135.0f, 
+    146.25f, 157.5f, 168.75f, 180.0f, 191.25f, 202.5f,
+    213.75f, 225.0f, 236.25f, 247.5f, 258.75f, 270.0f,
+    281.25f, 292.5f, 303.75f, 315.0f, 326.25f, 337.5f,
+    348.75f, 360.0f
+}
 
 
 void i2c0_irq_handler(){
@@ -100,6 +111,7 @@ int main(){
     adc_init();
     adc_gpio_init(LINE_INPUT1);
     adc_gpio_init(LINE_INPUT2);
+    // DO NOT SELECT THE INPUT HERE!!
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
     int linethreshold;
     // Data struct
