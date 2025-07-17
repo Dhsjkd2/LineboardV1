@@ -102,7 +102,7 @@ int main(){
     adc_gpio_init(LINE_INPUT2);
     adc_select_input(); // Select the ADC pin we use
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
-
+    int linethreshold;
     // Data struct
     LineData current = {};
 
@@ -119,6 +119,7 @@ int main(){
         2. Process the value and copy to the dedicated RX and TX buffers
         You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
         */
+       uint32_t data_stream = 0; // contains a serialised data string where each bit corresponds to the status of a sensor unit
         // mux 1: SS1 - SS4
         for(uint8_t i = 0; i < 16; i++){
             gpio_put(SS1, select_configs[i][0]);
@@ -126,14 +127,18 @@ int main(){
             gpio_put(SS3, select_configs[i][2]);
             gpio_put(SS4, select_configs[i][3]);
             // READ FUNCTION
+            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
+            (data_stream << i) | detected; // set the ith sensor to be this
         }
-
         // mux 2L SS5 - SS8
         for (uint8_t i = 0; i < 16; i++){
             gpio_put(SS5, select_configs[i][0]);
             gpio_put(SS6, select_configs[i][1]);
             gpio_put(SS7, select_configs[i][2]);
             gpio_put(SS8, select_configs[i][3]);
+            // READ FUNC
+            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
+            (data_stream << i + 15) | detected; // set the ith sensor to be this
         }
 
         
