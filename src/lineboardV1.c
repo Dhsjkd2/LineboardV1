@@ -110,6 +110,9 @@ int main(){
         /*  Main Loop   */
         watchdog_update(); // Feed the watch dog
 
+        if(watchdog_caused_reboot()){
+            // If last reboot cause by watch dog, error handling here
+        }
         /*
         Logic:
         1. Toggles through all of the MUX pin configurations for BOTH multiplexers and saves them to a buffer
@@ -133,13 +136,11 @@ int main(){
             gpio_put(SS8, select_configs[i][3]);
         }
 
-        if(watchdog_caused_reboot()){
-            // If last reboot cause by watch dog, error handling here
-        }
-
-        // creating the TX buffer
-        // You need to evaluate the length of the data serialised by nanopb and then allocate the memory for the TX buffer
-        // rx_buffer = (uint8_t*) malloc();
+        
+        
+        // after all processing:
+        // Use memcpy() to move the data to the tx_buffer
+        //memcpy()
     }
     return 0;
 }
