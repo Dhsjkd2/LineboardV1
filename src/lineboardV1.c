@@ -46,17 +46,19 @@ void i2c0_irq_handler(){
         uint32_t data = *I2C0_DATA_CMD; // Read the data from the I2C register
         if(data & I2C_DATA_CMD_FIRST_BYTE){
             uint8_t size_rx = (uint8_t) (data & I2C_DATA_CMD_DATA); // First byte is the length of the data to be sent in bytes
-            rx_buffer = (uint8_t*) malloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
+            rx_buffer = (uint8_t*) calloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
         }else{
             rx_buffer[pointer_rx] = (uint8_t) (data & I2C_DATA_CMD_DATA); // Read the data into the RX buffer
             pointer_rx++;
         }
     }
-    if(intr_stat & I2C_INTR_STAT_READ_REQ){
-        if(pointer_tx > 0){ // If there is data to be sent
-            *I2C0_DATA_CMD = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
-            *I2C0_CLR_RD_REQ;
-            pointer_tx++; // Increment the pointer
+    if(intr_stat & I2C_INTR_STAT_READ_REQ){ // Need to make sure all data in the tx buffer are sent
+        if(pointer_tx > 0){ // If there is data to be sent, send all of it
+            for(int i = 0; i < pointer_tx; i++){ // FiFo
+                *I2C0_DATA_CMD = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+            }
+            *I2C0_CLR_RD_REQ; // clear read request interrupt
+            pointer_tx = 0; // reset the data buffer
         }
     }
 }
@@ -82,6 +84,9 @@ int main(){
     // Enable watchdog timer
     watchdog_enable(250, 1); // Needs to be fed every 250ms
 
+    // Config settings
+    LineConfig current_settings = {};
+
     // ADC
     // Init ADC
     adc_init();
@@ -89,6 +94,9 @@ int main(){
     adc_gpio_init(LINE_INPUT2);
     adc_select_input(); // Select the ADC pin we use
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
+
+    // Data struct
+    LineData current = {};
 
     for(;;){
         /*  Main Loop   */
@@ -107,7 +115,7 @@ int main(){
 
         // creating the TX buffer
         // You need to evaluate the length of the data serialised by nanopb and then allocate the memory for the TX buffer
-        // tx_buffer = (uint8_t*) calloc();
+        // rx_buffer = (uint8_t*) malloc();
     }
     return 0;
 }

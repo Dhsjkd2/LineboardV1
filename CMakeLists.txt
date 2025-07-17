@@ -38,6 +38,10 @@ pico_sdk_init()
 add_executable(lineboardV1 
     src/lineboardV1.c 
     src/multiplexer.c
+    src/pb_common.c
+    src/pb_decode.c
+    src/pb_encode.c
+    src/linedatapacket.pb.c
 )
 
 pico_set_program_name(lineboardV1 "lineboardV1")
@@ -49,7 +53,7 @@ pico_enable_stdio_uart(lineboardV1 0)
 pico_enable_stdio_usb(lineboardV1 1)
 
 # Add the standard library to the build
-target_link_libraries(lineboardV1
+target_link_libraries(${PROJECT_NAME}
         pico_stdlib)
 
 # Add the standard include files to the build
@@ -59,7 +63,7 @@ target_include_directories(lineboardV1 PRIVATE
 )
 
 # Add any user requested libraries
-target_link_libraries(lineboardV1 
+target_link_libraries(${PROJECT_NAME} 
         hardware_i2c
         hardware_watchdog
         hardware_adc
