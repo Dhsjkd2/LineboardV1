@@ -1,4 +1,4 @@
-# Install script for directory: C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware
+# Install script for directory: C:/Users/danqi/OneDrive/Documents/Robotics/LineFirmware(V1)/LineboardV1
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)
@@ -34,15 +34,21 @@ endif()
 
 # Set path to fallback-tool for dependency-resolution.
 if(NOT DEFINED CMAKE_OBJDUMP)
-  set(CMAKE_OBJDUMP "C:/Users/PARBU/.pico-sdk/toolchain/14_2_Rel1/bin/arm-none-eabi-objdump.exe")
+  set(CMAKE_OBJDUMP "C:/Users/danqi/.pico-sdk/toolchain/14_2_Rel1/bin/arm-none-eabi-objdump.exe")
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for each subdirectory.
-  include("C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/pico-sdk/cmake_install.cmake")
+  include("C:/Users/danqi/OneDrive/Documents/Robotics/LineFirmware(V1)/LineboardV1/build/pico-sdk/cmake_install.cmake")
 
 endif()
 
+string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
+       "${CMAKE_INSTALL_MANIFEST_FILES}")
+if(CMAKE_INSTALL_LOCAL_ONLY)
+  file(WRITE "C:/Users/danqi/OneDrive/Documents/Robotics/LineFirmware(V1)/LineboardV1/build/install_local_manifest.txt"
+     "${CMAKE_INSTALL_MANIFEST_CONTENT}")
+endif()
 if(CMAKE_INSTALL_COMPONENT)
   if(CMAKE_INSTALL_COMPONENT MATCHES "^[a-zA-Z0-9_.+-]+$")
     set(CMAKE_INSTALL_MANIFEST "install_manifest_${CMAKE_INSTALL_COMPONENT}.txt")
@@ -56,8 +62,6 @@ else()
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
-  string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
-       "${CMAKE_INSTALL_MANIFEST_FILES}")
-  file(WRITE "C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/${CMAKE_INSTALL_MANIFEST}"
+  file(WRITE "C:/Users/danqi/OneDrive/Documents/Robotics/LineFirmware(V1)/LineboardV1/build/${CMAKE_INSTALL_MANIFEST}"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
 endif()

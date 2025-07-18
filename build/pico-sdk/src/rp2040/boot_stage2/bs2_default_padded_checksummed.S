@@ -1,4 +1,4 @@
-// Padded and checksummed version of: C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/pico-sdk/src/rp2040/boot_stage2/bs2_default.bin
+// Padded and checksummed version of: C:/Users/danqi/OneDrive/Documents/Robotics/LineFirmware(V1)/LineboardV1/build/pico-sdk/src/rp2040/boot_stage2/bs2_default.bin
 
 .cpu cortex-m0plus
 .thumb

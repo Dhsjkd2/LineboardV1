@@ -14,6 +14,9 @@
 #include "linedatapacket.pb.h"
 
 // defines
+
+
+
 #define SLAVE_ADDR 0x2D
 #define I2C_SDA 15
 #define I2C_SCL 14
@@ -81,6 +84,22 @@ void i2c0_irq_handler(){
         }
     }
 }
+/*
+//apparently wrong according to GPT
+uint8_t bitread(uint32_t data_stream, uint8_t selectedbit){
+    if((data_stream) && (0 | 1 << selectedbit)){
+        return 1;
+    }
+        return 0;
+}
+*/
+uint8_t bitread(uint32_t data_stream, uint8_t selectedbit){
+    if (selectedbit < 32) {
+        return (data_stream >> selectedbit) & 0x01;
+    }
+    return 0; // Or handle invalid bit index
+}
+
 
 int main(){
     stdio_init_all();
@@ -131,6 +150,7 @@ int main(){
         You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
         */
        uint32_t data_stream = 0; // contains a serialised data string where each bit corresponds to the status of a sensor unit
+       uint32_t mask = 0;
         // mux 1: SS1 - SS4
         adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
@@ -152,6 +172,25 @@ int main(){
             // READ FUNC
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             (data_stream << i + 15) | detected; // set the ith sensor to be this
+        }
+        int on[32];
+        uint8_t count = 0;
+        for(uint8_t num = 0, num < 32; num++){
+            uint8_t count = 0;
+            uint8_t sensorvalue = bitread(data_stream, num);
+            if(sensorvalue == 1){
+                if(count < 32){
+                    on[count] = num;
+                    count++;
+                }
+                
+                for(uint8_t i = 0; i < 31; i++){
+                    uint8_t angle = sense_pos[(on[i]-1)]+sense_pos[(on[i+1]-1)];
+                }
+
+
+            }
+            
         }
 
         
