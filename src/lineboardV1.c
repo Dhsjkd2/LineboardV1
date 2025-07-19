@@ -36,6 +36,9 @@
 #define I2C_INTR_STAT_RX_FULL   0x00000004
 #define I2C_INTR_MASK_READ_REQ  0x00000020
 #define I2C_INTR_MASK_RX_FULL   0x00000004
+#define I2C_INTR_MASK_M_START_DET 0x00000400
+#define I2C_INTR_MASK_M_RESTART_DET 0x00001000
+
 // I2C Hardware registers
 volatile uint32_t * const I2C0_DATA_CMD = (volatile uint32_t * const) (I2C0_BASE + 0x10);
 volatile uint32_t * const I2C0_INTR_STAT = (volatile uint32_t * const) (I2C0_BASE + 0x1c);
@@ -61,10 +64,11 @@ const float sense_pos[] = {
 
 void i2c0_irq_handler(){
     uint32_t intr_stat = *I2C0_INTR_STAT; // Read the interrupt status register
+    uint8_t size_rx;
     if(intr_stat & I2C_INTR_STAT_RX_FULL){
         uint32_t data = *I2C0_DATA_CMD; // Read the data from the I2C register
         if(data & I2C_DATA_CMD_FIRST_BYTE){
-            uint8_t size_rx = (uint8_t) (data & I2C_DATA_CMD_DATA); // First byte is the length of the data to be sent in bytes
+            size_rx = (uint8_t) (data & I2C_DATA_CMD_DATA); // First byte is the length of the data to be sent in bytes
             rx_buffer = (uint8_t*) calloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
         }else{
             rx_buffer[pointer_rx] = (uint8_t) (data & I2C_DATA_CMD_DATA); // Read the data into the RX buffer
@@ -95,6 +99,8 @@ int main(){
     i2c_set_slave_mode(i2c0, true, SLAVE_ADDR); // turn to slave mode
 
     // Interrupts
+    // Mask the interrupts we want in the intr register
+
     // Enable I2C IRQ
     irq_set_exclusive_handler(I2C0_IRQ, i2c0_irq_handler); // Link our ISR
     irq_set_enabled(I2C0_IRQ, true);

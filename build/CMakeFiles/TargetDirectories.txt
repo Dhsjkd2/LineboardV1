@@ -1,6 +1,8 @@
 C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/CMakeFiles/lineboardV1.dir
 C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/CMakeFiles/edit_cache.dir
 C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/CMakeFiles/rebuild_cache.dir
+C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/FREERTOS_KERNEL/CMakeFiles/edit_cache.dir
+C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/FREERTOS_KERNEL/CMakeFiles/rebuild_cache.dir
 C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/pico-sdk/CMakeFiles/edit_cache.dir
 C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/pico-sdk/CMakeFiles/rebuild_cache.dir
 C:/Users/PARBU/OneDrive/Documents/GitHub/LinesensorFirmware/build/pico-sdk/tools/CMakeFiles/edit_cache.dir

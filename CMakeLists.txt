@@ -27,6 +27,7 @@ set(PICO_BOARD pico CACHE STRING "Board type")
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
+include(FreeRTOS_Kernel_import.cmake)
 
 project(lineboardV1 C CXX ASM)
 
@@ -43,15 +44,6 @@ add_executable(lineboardV1
     src/pb_encode.c
     src/linedatapacket.pb.c
 )
-# add FreeRTOS library
-add_library(FreeRTOS
-
-)
-
-# compile the library
-target_include_directories(FreeRTOS
-
-)
 
 pico_set_program_name(lineboardV1 "lineboardV1")
 pico_set_program_version(lineboardV1 "0.1")
@@ -63,7 +55,9 @@ pico_enable_stdio_usb(lineboardV1 1)
 
 # Add the standard library to the build
 target_link_libraries(${PROJECT_NAME}
-        pico_stdlib)
+        pico_stdlib
+        FreeRTOS-Kernel
+        FreeRTOS-kernel-Heap4)
 
 # Add the standard include files to the build
 target_include_directories(lineboardV1 PRIVATE
