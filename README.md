@@ -11,3 +11,12 @@ If you do not want a clean build, simple omit the "clean" argument: ```build.bat
 Currently, the tool does NOT support automatically flashing. To do so, navigate to the /build folder and grab the .elf file and manually upload it via OpenOCD or drag-n-drop
 
 ## Documentation
+
+Libraries needed: FreeRTOS-Kernel, Pico SDK
+
+Please install them in ```C:/User/{USER}``` and then use the commands: <br>
+```set PICO_SDK_PATH=PATH/TO/SDK``` or <br>
+```set FREERTOS_KERNEL_PATH=PATH/TO/FREERTOS```<br>
+ to properly build. Please note, you also need the file "FreeRTOS_Kernel_import.cmake"
+
+
