@@ -39,14 +39,18 @@ pico_sdk_init()
 add_executable(lineboardV1 
     src/lineboardV1.c 
     src/multiplexer.c
-    src/pb_common.c
-    src/pb_decode.c
-    src/pb_encode.c
     src/linedatapacket.pb.c
+    lib/nanopb/pb_encode.c
+    lib/nanopb/pb_decode.c
+    lib/nanopb/pb_common.c
 )
 
 pico_set_program_name(lineboardV1 "lineboardV1")
 pico_set_program_version(lineboardV1 "0.1")
+
+message(STATUS "C Compiler: ${CMAKE_C_COMPILER}")
+message(STATUS "C++ Compiler: ${CMAKE_CXX_COMPILER}")
+
 
 
 # Modify the below lines to enable/disable output over UART/USB
@@ -57,12 +61,14 @@ pico_enable_stdio_usb(lineboardV1 1)
 target_link_libraries(${PROJECT_NAME}
         pico_stdlib
         FreeRTOS-Kernel
-        FreeRTOS-kernel-Heap4)
+        FreeRTOS-kernel-Heap4
+)
 
 # Add the standard include files to the build
-target_include_directories(lineboardV1 PRIVATE
+target_include_directories(lineboardV1 PUBLIC
         ${CMAKE_CURRENT_LIST_DIR}
-        src
+        ${CMAKE_CURRENT_LIST_DIR}/lib/nanopb
+        ${CMAKE_CURRENT_LIST_DIR}/src
 )
 
 # Add any user requested libraries

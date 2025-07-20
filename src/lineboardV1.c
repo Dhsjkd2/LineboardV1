@@ -9,9 +9,9 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
-#include "pb.h"
-#include "pb_encode.h"
-#include "pb_decode.h"
+#include "lib/nanopb/pb_encode.h"
+#include "lib/nanopb/pb_decode.h"
+#include "lib/nanopb/pb_common.h"
 // custom libraries
 #include "multiplexer.h"
 #include "linedatapacket.pb.h"
@@ -53,6 +53,7 @@ static uint8_t* tx_buffer; // TX buffer
 static uint8_t* rx_buffer; // RX buffer
 uint8_t pointer_tx = 0; // Pointer for TX buffer
 uint8_t pointer_rx = 0; // Pointer for RX buffer
+uint8_t tx_size = 0;
 
 // sensor angles
 const float sense_pos[] = {
@@ -80,8 +81,9 @@ void i2c0_irq_handler(){
     }
     if(intr_stat & I2C_INTR_STAT_READ_REQ){ // Need to make sure all data in the tx buffer are sent
         if(pointer_tx > 0){ // If there is data to be sent, send all of it
+            *I2C0_DATA_CMD = tx_size;
             for(int i = 0; i < pointer_tx; i++){ // FiFo
-                *I2C0_DATA_CMD = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+                *I2C0_DATA_CMD = (uint8_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
             }
             *I2C0_CLR_RD_REQ; // clear read request interrupt
             pointer_tx = 0; // reset the data buffer
@@ -103,7 +105,7 @@ int main(){
 
     // Interrupts
     // Mask the interrupts we want in the intr register
-
+    *I2C0_INTR_MASK = (uint32_t) (I2C_INTR_STAT_RX_FULL) | (I2C_INTR_MASK_READ_REQ);
     // Enable I2C IRQ
     irq_set_exclusive_handler(I2C0_IRQ, i2c0_irq_handler); // Link our ISR
     irq_set_enabled(I2C0_IRQ, true);
@@ -113,7 +115,7 @@ int main(){
     watchdog_enable(250, 1); // Needs to be fed every 250ms
 
     // Config settings
-    LineConfig current_settings = {};
+    LineConfig current_settings = LineConfig_init_zero;
 
     // ADC
     // Init ADC
@@ -122,9 +124,9 @@ int main(){
     adc_gpio_init(LINE_INPUT2);
     // DO NOT SELECT THE INPUT HERE!!
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
-    int linethreshold;
+    int linethreshold = 0;
     // Data struct
-    LineData current = {};
+    LineData current_data = LineData_init_zero;
 
     for(;;){
         /*  Main Loop   */
