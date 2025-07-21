@@ -8,6 +8,7 @@ message LineData {
     // line vector components, MUST BE SIGNED
     int32 linex = 2;
     int32 liney = 3;
+    float line_dir = 4;
 }
 
 message LineConfig {

@@ -24,6 +24,10 @@ if (EXISTS ${picoVscode})
 endif()
 # ====================================================================================
 set(PICO_BOARD pico CACHE STRING "Board type")
+set(NANOPB_SRC_ROOT_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/lib/nanopb)
+set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${NANOPB_SRC_ROOT_FOLDER})
+
+find_package(nanopb REQUIRED)
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
@@ -39,10 +43,10 @@ pico_sdk_init()
 add_executable(lineboardV1 
     src/lineboardV1.c 
     src/multiplexer.c
-    src/linedatapacket.pb.c
-    lib/nanopb/pb_encode.c
-    lib/nanopb/pb_decode.c
-    lib/nanopb/pb_common.c
+    #lib/nanopb/linedatapacket.pb.c
+    #lib/nanopb/pb_encode.c
+    #lib/nanopb/pb_decode.c
+    #lib/nanopb/pb_common.c
 )
 
 pico_set_program_name(lineboardV1 "lineboardV1")
