@@ -14,7 +14,7 @@
 #include "lib/nanopb/pb_common.h"
 // custom libraries
 #include "multiplexer.h"
-#include "linedatapacket.pb.h"
+#include "lib/nanopb/linedatapacket.pb.h"
 
 // defines
 #define SLAVE_ADDR 0x2D

@@ -29,23 +29,6 @@ set(PICO_BOARD pico CACHE STRING "Board type")
 include(pico_sdk_import.cmake)
 include(FreeRTOS_Kernel_import.cmake)
 
-add_library(FreeRTOS STATIC
-    ${FREERTOS_KERNEL_PATH}/event_groups.c
-    ${FREERTOS_KERNEL_PATH}/list.c
-    ${FREERTOS_KERNEL_PATH}/queue.c
-    ${FREERTOS_KERNEL_PATH}/stream_buffer.c
-    ${FREERTOS_KERNEL_PATH}/tasks.c
-    ${FREERTOS_KERNEL_PATH}/timers.c
-    ${FREERTOS_KERNEL_PATH}/portable/MemMang/heap_3.c
-    ${FREERTOS_KERNEL_PATH}/portable/GCC/ARM_CM0/port.c
-)
-
-target_include_directories(FreeRTOS PUBLIC
-    ${FREERTOS_KERNEL_PATH}/
-    ${FREERTOS_KERNEL_PATH}/include
-    ${FREERTOS_KERNEL_PATH}/portable/GCC/ARM_CM0
-)
-
 project(lineboardV1 C CXX ASM)
 
 # Initialise the Raspberry Pi Pico SDK
@@ -77,7 +60,7 @@ pico_enable_stdio_usb(lineboardV1 1)
 # Add the standard library to the build
 target_link_libraries(${PROJECT_NAME}
         pico_stdlib
-        FreeRTOS
+        FreeRTOS-Kernel-Heap4
 )
 
 # Add the standard include files to the build
@@ -93,7 +76,7 @@ target_link_libraries(${PROJECT_NAME}
         hardware_watchdog
         hardware_adc
         hardware_irq
-        )
+)
 
 pico_add_extra_outputs(lineboardV1)
 
