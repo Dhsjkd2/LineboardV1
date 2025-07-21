@@ -24,14 +24,27 @@ if (EXISTS ${picoVscode})
 endif()
 # ====================================================================================
 set(PICO_BOARD pico CACHE STRING "Board type")
-set(NANOPB_SRC_ROOT_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/lib/nanopb)
-set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${NANOPB_SRC_ROOT_FOLDER})
-
-find_package(nanopb REQUIRED)
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
 include(FreeRTOS_Kernel_import.cmake)
+
+add_library(FreeRTOS STATIC
+    ${FREERTOS_KERNEL_PATH}/event_groups.c
+    ${FREERTOS_KERNEL_PATH}/list.c
+    ${FREERTOS_KERNEL_PATH}/queue.c
+    ${FREERTOS_KERNEL_PATH}/stream_buffer.c
+    ${FREERTOS_KERNEL_PATH}/tasks.c
+    ${FREERTOS_KERNEL_PATH}/timers.c
+    ${FREERTOS_KERNEL_PATH}/portable/MemMang/heap_3.c
+    ${FREERTOS_KERNEL_PATH}/portable/GCC/ARM_CM0/port.c
+)
+
+target_include_directories(FreeRTOS PUBLIC
+    ${FREERTOS_KERNEL_PATH}/
+    ${FREERTOS_KERNEL_PATH}/include
+    ${FREERTOS_KERNEL_PATH}/portable/GCC/ARM_CM0
+)
 
 project(lineboardV1 C CXX ASM)
 
@@ -43,10 +56,10 @@ pico_sdk_init()
 add_executable(lineboardV1 
     src/lineboardV1.c 
     src/multiplexer.c
-    #lib/nanopb/linedatapacket.pb.c
-    #lib/nanopb/pb_encode.c
-    #lib/nanopb/pb_decode.c
-    #lib/nanopb/pb_common.c
+    lib/nanopb/linedatapacket.pb.c
+    lib/nanopb/pb_encode.c
+    lib/nanopb/pb_decode.c
+    lib/nanopb/pb_common.c
 )
 
 pico_set_program_name(lineboardV1 "lineboardV1")
@@ -64,8 +77,7 @@ pico_enable_stdio_usb(lineboardV1 1)
 # Add the standard library to the build
 target_link_libraries(${PROJECT_NAME}
         pico_stdlib
-        FreeRTOS-Kernel
-        FreeRTOS-kernel-Heap4
+        FreeRTOS
 )
 
 # Add the standard include files to the build
