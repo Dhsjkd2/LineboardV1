@@ -19,4 +19,7 @@ Please install them in ```C:/User/{USER}``` and then use the commands: <br>
 ```set FREERTOS_KERNEL_PATH=PATH/TO/FREERTOS```<br>
  to properly build. Please note, you also need the file "FreeRTOS_Kernel_import.cmake"
 
+## Errors
 
+1. Make sure to check for semicolons in header files. Will cause very obscure errors
+2. Make sure to use ```extern``` for defining global variables 

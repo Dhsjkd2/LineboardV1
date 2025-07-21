@@ -55,6 +55,16 @@ uint8_t pointer_tx = 0; // Pointer for TX buffer
 uint8_t pointer_rx = 0; // Pointer for RX buffer
 uint8_t tx_size = 0;
 
+SemaphoreHandle_t tx_buffer_sem = NULL;
+SemaphoreHandle_t rx_buffer_sem = NULL;
+
+// Semaphore macro functions
+#define SEM_MAX_TIMEOUT_MS 50
+#define TX_SEM_LOCK if(xSemaphoreTake(tx_buffer_sem, pdMS_TO_TICKS(SEM_MAX_TIMEOUT_MS))){
+#define TX_SEM_UNLOCK xSemaphoreGive(tx_buffer_sem);}
+#define RX_SEM_LOCK if(xSemaphoreTake(rx_buffer_sem, pdMS_TO_TICKS(SEM_MAX_TIMEOUT_MS))){
+#define RX_SEM_UNLOCK xSemaphoreGive(rx_buffer_sem);}
+
 // sensor angles
 const float sense_pos[] = {
     11.25f, 22.5f, 33.75f, 45.0f, 56.25f, 67.5f,
@@ -72,19 +82,25 @@ void i2c0_irq_handler(){
     if(intr_stat & I2C_INTR_STAT_RX_FULL){
         uint32_t data = *I2C0_DATA_CMD; // Read the data from the I2C register
         if(data & I2C_DATA_CMD_FIRST_BYTE){
+            RX_SEM_LOCK
             size_rx = (uint8_t) (data & I2C_DATA_CMD_DATA); // First byte is the length of the data to be sent in bytes
             rx_buffer = (uint8_t*) calloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
+            RX_SEM_UNLOCK
         }else{
+            RX_SEM_LOCK
             rx_buffer[pointer_rx] = (uint8_t) (data & I2C_DATA_CMD_DATA); // Read the data into the RX buffer
+            RX_SEM_UNLOCK
             pointer_rx++;
         }
     }
     if(intr_stat & I2C_INTR_STAT_READ_REQ){ // Need to make sure all data in the tx buffer are sent
         if(pointer_tx > 0){ // If there is data to be sent, send all of it
             *I2C0_DATA_CMD = tx_size;
+            TX_SEM_LOCK
             for(int i = 0; i < pointer_tx; i++){ // FiFo
                 *I2C0_DATA_CMD = (uint8_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
             }
+            TX_SEM_UNLOCK
             *I2C0_CLR_RD_REQ; // clear read request interrupt
             pointer_tx = 0; // reset the data buffer
         }
@@ -128,12 +144,25 @@ int main(){
     // Data struct
     LineData current_data = LineData_init_zero;
 
+    // Data sems
+    if(rx_buffer_sem == NULL){
+        rx_buffer_sem = xSemaphoreCreateMutex();
+    }
+    if(tx_buffer_sem == NULL){
+        tx_buffer_sem = xSemaphoreCreateMutex();
+    }
+
     for(;;){
         /*  Main Loop   */
         watchdog_update(); // Feed the watch dog
 
         if(watchdog_caused_reboot()){
             // If last reboot cause by watch dog, error handling here
+        }
+
+        if(pointer_rx != 0){
+            // Means we have read something! Most likely config files
+            // Time to decode!
         }
         /*
         Logic:
