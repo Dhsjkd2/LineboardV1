@@ -24,14 +24,14 @@
 #define LINE_INPUT2 1
 #define RX_BUFFER_MAX_SIZE 256
 #define TX_BUFFER_MAX_SIZE 256
-#define SS1 21
-#define SS2 23
-#define SS3 22
-#define SS4 24
-#define SS5 16
-#define SS6 17
-#define SS7 19
-#define SS8 20
+#define SS1
+#define SS2
+#define SS3
+#define SS4
+#define SS5
+#define SS6
+#define SS7
+#define SS8
 // Declare the bits in the registers we use
 #define I2C_DATA_CMD_FIRST_BYTE 0x00000800
 #define I2C_DATA_CMD_DATA       0x000000ff
