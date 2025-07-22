@@ -23,3 +23,11 @@ Please install them in ```C:/User/{USER}``` and then use the commands: <br>
 
 1. Make sure to check for semicolons in header files. Will cause very obscure errors
 2. Make sure to use ```extern``` for defining global variables 
+
+## Docs
+
+Make sure that when ```RX_SEM_LOCK``` is called, a corresponding ```RX_SEM_UNLOCK``` is also called otherwise it will cause a syntax error.
+
+Make sure the main "task" is wrapped into a FreeRTOS task
+
+Make sure ```int main()``` calls vTaskScheduler to start FreeRTOS

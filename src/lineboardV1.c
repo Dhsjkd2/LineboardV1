@@ -32,6 +32,7 @@
 #define SS6 17
 #define SS7 19
 #define SS8 20
+#define BLINKY_PIN 0
 // Declare the bits in the registers we use
 #define I2C_DATA_CMD_FIRST_BYTE 0x00000800
 #define I2C_DATA_CMD_DATA       0x000000ff
@@ -41,7 +42,7 @@
 #define I2C_INTR_MASK_RX_FULL   0x00000004
 #define I2C_INTR_MASK_M_START_DET 0x00000400
 #define I2C_INTR_MASK_M_RESTART_DET 0x00001000
-
+#define TEST_MODE
 // I2C Hardware registers
 volatile uint32_t * const I2C0_DATA_CMD = (volatile uint32_t * const) (I2C0_BASE + 0x10);
 volatile uint32_t * const I2C0_INTR_STAT = (volatile uint32_t * const) (I2C0_BASE + 0x1c);
@@ -50,7 +51,7 @@ volatile uint32_t * const I2C0_CLR_RD_REQ = (volatile uint32_t * const) (I2C0_BA
 // data buffers
 // realistically should be created dynamically, but use this for now
 static uint8_t* tx_buffer; // TX buffer
-static uint8_t* rx_buffer; // RX buffer
+static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
 uint8_t pointer_tx = 0; // Pointer for TX buffer
 uint8_t pointer_rx = 0; // Pointer for RX buffer
 uint8_t tx_size = 0;
@@ -82,10 +83,7 @@ void i2c0_irq_handler(){
     if(intr_stat & I2C_INTR_STAT_RX_FULL){
         uint32_t data = *I2C0_DATA_CMD; // Read the data from the I2C register
         if(data & I2C_DATA_CMD_FIRST_BYTE){
-            RX_SEM_LOCK
             size_rx = (uint8_t) (data & I2C_DATA_CMD_DATA); // First byte is the length of the data to be sent in bytes
-            rx_buffer = (uint8_t*) calloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
-            RX_SEM_UNLOCK
         }else{
             RX_SEM_LOCK
             rx_buffer[pointer_rx] = (uint8_t) (data & I2C_DATA_CMD_DATA); // Read the data into the RX buffer
@@ -98,7 +96,7 @@ void i2c0_irq_handler(){
             *I2C0_DATA_CMD = tx_size;
             TX_SEM_LOCK
             for(int i = 0; i < pointer_tx; i++){ // FiFo
-                *I2C0_DATA_CMD = (uint8_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+                *I2C0_DATA_CMD = (uint8_t) (tx_buffer[i]); // Send the first byte with the length of the data
             }
             TX_SEM_UNLOCK
             *I2C0_CLR_RD_REQ; // clear read request interrupt
@@ -109,6 +107,9 @@ void i2c0_irq_handler(){
 
 int main(){
     stdio_init_all();
+    while (!stdio_usb_connected()) {
+        sleep_ms(10);
+    }
 
     // initialise all peripherals needed
     // i2c peripheral
@@ -128,7 +129,7 @@ int main(){
     
     // WDT
     // Enable watchdog timer
-    watchdog_enable(250, 1); // Needs to be fed every 250ms
+    //watchdog_enable(250, 1); // Needs to be fed every 250ms
 
     // Config settings
     LineConfig current_settings = LineConfig_init_zero;
@@ -145,17 +146,43 @@ int main(){
     LineData current_data = LineData_init_zero;
 
     // Data sems
+    // Create them if they don't exist
     if(rx_buffer_sem == NULL){
         rx_buffer_sem = xSemaphoreCreateMutex();
     }
     if(tx_buffer_sem == NULL){
         tx_buffer_sem = xSemaphoreCreateMutex();
     }
-
+    printf("Init complete... Starting main task!");
+    #if defined(TEST_MODE)
+    gpio_init(BLINKY_PIN);
+    gpio_set_dir(BLINKY_PIN, GPIO_OUT);
+    #endif
+    
+    // To-do: put main loop
     for(;;){
-        /*  Main Loop   */
-        watchdog_update(); // Feed the watch dog
-
+        //Main Loop
+        //watchdog_update();
+        printf("Running");
+        // Test code
+        // Will echo the data sent from ESP32
+        #ifndef TEST_MODE
+            goto main_loop;
+        #endif
+        gpio_put(BLINKY_PIN, 1);
+        gpio_put(BLINKY_PIN, 0);
+        RX_SEM_LOCK
+        TX_SEM_LOCK
+        for(int i = pointer_rx; i >= 0; i--){
+            printf("Recieved value: 0x%x", rx_buffer[i]);
+            tx_buffer[pointer_tx] = rx_buffer[i];
+            pointer_tx ++;
+        }
+        TX_SEM_UNLOCK
+        RX_SEM_UNLOCK
+        main_loop: ;
+        /*
+         // Feed the watch dog
         if(watchdog_caused_reboot()){
             // If last reboot cause by watch dog, error handling here
         }
@@ -164,12 +191,12 @@ int main(){
             // Means we have read something! Most likely config files
             // Time to decode!
         }
-        /*
-        Logic:
-        1. Toggles through all of the MUX pin configurations for BOTH multiplexers and saves them to a buffer
-        2. Process the value and copy to the dedicated RX and TX buffers
-        You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
-        */
+        
+        //Logic:
+        //1. Toggles through all of the MUX pin configurations for BOTH multiplexers and saves them to a buffer
+        //2. Process the value and copy to the dedicated RX and TX buffers
+        //You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
+        
        uint32_t data_stream = 0; // contains a serialised data string where each bit corresponds to the status of a sensor unit
         // mux 1: SS1 - SS4
         adc_select_input(0); // Select the ADC pin to MUX 1
@@ -193,12 +220,14 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             (data_stream << i + 15) | detected; // set the ith sensor to be this
         }
-
-        
         
         // after all processing:
         // Use memcpy() to move the data to the tx_buffer
-        //memcpy()
+        TX_SEM_LOCK
+        //memcpy();
+        TX_SEM_UNLOCK
+        */
     }
+    
     return 0;
 }
