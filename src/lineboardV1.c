@@ -66,6 +66,9 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 #define RX_SEM_LOCK if(xSemaphoreTake(rx_buffer_sem, pdMS_TO_TICKS(SEM_MAX_TIMEOUT_MS))){
 #define RX_SEM_UNLOCK xSemaphoreGive(rx_buffer_sem);}
 
+// STDIO macro functions
+#define LOG(X) do{if(stdio_usb_connected()){printf(X);}}while(0);
+
 // sensor angles
 const float sense_pos[] = {
     11.25f, 22.5f, 33.75f, 45.0f, 56.25f, 67.5f,
@@ -75,7 +78,32 @@ const float sense_pos[] = {
     281.25f, 292.5f, 303.75f, 315.0f, 326.25f, 337.5f,
     348.75f, 360.0f
 };
-
+/*
+void i2c0_irq_handler(){
+    uint32_t intr_stat = i2c0->hw->intr_stat; // Read the interrupt status register
+    uint8_t size_rx;
+    if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
+        uint32_t data = i2c0->hw->data_cmd; // Read the data from the I2C register
+        if(data & I2C_IC_DATA_CMD_FIRST_DATA_BYTE_BITS){
+            size_rx = (uint8_t) (data & I2C_IC_DATA_CMD_DAT_BITS); // First byte is the length of the data to be sent in bytes
+            rx_buffer = (uint8_t*) calloc(size_rx, sizeof(uint8_t)); // Allocate memory for the RX buffer
+        }else{
+            rx_buffer[pointer_rx] = (uint8_t) (data & I2C_IC_DATA_CMD_DAT_BITS); // Read the data into the RX buffer
+            pointer_rx++;
+        }
+    }
+    if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
+        if(pointer_tx > 0){ // If there is data to be sent, send all of it
+            i2c0->hw->data_cmd = tx_size;
+            for(int i = 0; i < pointer_tx; i++){ // FiFo
+                i2c0->hw->data_cmd = (uint8_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+            }
+            i2c0->hw->clr_rd_req; // clear read request interrupt
+            pointer_tx = 0; // reset the data buffer
+        }
+    }
+}
+*/
 
 void i2c0_irq_handler(){
     uint32_t intr_stat = *I2C0_INTR_STAT; // Read the interrupt status register
@@ -105,12 +133,7 @@ void i2c0_irq_handler(){
     }
 }
 
-int main(){
-    stdio_init_all();
-    while (!stdio_usb_connected()) {
-        sleep_ms(10);
-    }
-
+static void main_task(void* pParameters){
     // initialise all peripherals needed
     // i2c peripheral
     i2c_init(i2c0, 400000); // 400000 khz
@@ -142,8 +165,6 @@ int main(){
     // DO NOT SELECT THE INPUT HERE!!
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
     int linethreshold = 0;
-    // Data struct
-    LineData current_data = LineData_init_zero;
 
     // Data sems
     // Create them if they don't exist
@@ -153,7 +174,7 @@ int main(){
     if(tx_buffer_sem == NULL){
         tx_buffer_sem = xSemaphoreCreateMutex();
     }
-    printf("Init complete... Starting main task!");
+    LOG("Init complete... Starting main task!\n")
     #if defined(TEST_MODE)
     gpio_init(BLINKY_PIN);
     gpio_set_dir(BLINKY_PIN, GPIO_OUT);
@@ -163,7 +184,7 @@ int main(){
     for(;;){
         //Main Loop
         //watchdog_update();
-        printf("Running");
+        LOG("Running\n")
         // Test code
         // Will echo the data sent from ESP32
         #ifndef TEST_MODE
@@ -227,6 +248,19 @@ int main(){
         //memcpy();
         TX_SEM_UNLOCK
         */
+    }
+}
+
+int main(){
+    stdio_init_all();
+    while (!stdio_usb_connected()) {
+        sleep_ms(10);
+    }
+    LOG("Starting main task!\n");
+    xTaskCreate(main_task, "main", 4196, NULL, configMAX_PRIORITIES-1, NULL);
+    vTaskStartScheduler();
+    for(;;){
+        tight_loop_contents();
     }
     
     return 0;
