@@ -31,3 +31,7 @@ Make sure that when ```RX_SEM_LOCK``` is called, a corresponding ```RX_SEM_UNLOC
 Make sure the main "task" is wrapped into a FreeRTOS task
 
 Make sure ```int main()``` calls vTaskScheduler to start FreeRTOS
+
+## Errata
+
+Pins 14 and 15 are for I2C port 1 and the SDA and SCL have been inverted. The ESP32 has been adjusted for this, but it renders the EEPROM unuseable
