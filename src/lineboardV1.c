@@ -117,7 +117,6 @@ int main(){
     // Interrupts
     // Mask the interrupts we want in the intr register
     i2c1->hw->intr_mask = (uint32_t) (I2C_IC_INTR_MASK_M_RD_REQ_BITS) | (I2C_IC_INTR_MASK_M_RX_FULL_BITS) | (I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
-    i2c1->hw->rx_tl = 0;
     // Enable I2C IRQ
     irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler); // Link our ISR
     irq_set_enabled(I2C1_IRQ, true);

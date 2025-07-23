@@ -34,8 +34,10 @@ project(lineboardV1 C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
-# Add executable. Default name is the project name, version 0.1
+# PIO stuff
+#pico_generate_pio_header(${PROJECT_NAME} ${CMAKE_CURRENT_LIST_DIR}/lib/ws2812.pio)
 
+# Add executable. Default name is the project name, version 0.1
 add_executable(lineboardV1 
     src/lineboardV1.c 
     src/multiplexer.c
