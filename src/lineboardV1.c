@@ -14,9 +14,6 @@
 #include "linedatapacket.pb.h"
 
 // defines
-
-
-
 #define SLAVE_ADDR 0x2D
 #define I2C_SDA 15
 #define I2C_SCL 14
@@ -24,14 +21,14 @@
 #define LINE_INPUT2 1
 #define RX_BUFFER_MAX_SIZE 256
 #define TX_BUFFER_MAX_SIZE 256
-#define SS1
-#define SS2
-#define SS3
-#define SS4
-#define SS5
-#define SS6
-#define SS7
-#define SS8
+#define SS1 21
+#define SS2 23
+#define SS3 22
+#define SS4 24
+#define SS5 16
+#define SS6 17
+#define SS7 19
+#define SS8 20
 // Declare the bits in the registers we use
 #define I2C_DATA_CMD_FIRST_BYTE 0x00000800
 #define I2C_DATA_CMD_DATA       0x000000ff
@@ -97,38 +94,83 @@ int compare(const void *a, const void *b){
     return (*(int*)a - *(int*)b);
 }
 
-//grouping logic
-void grouping(int* arr, int size){
-    if (size <= 0) return;
+void bblsort(int arr[], int n){
+    bool swap = false;
 
-    qsort(arr, size, sizeof(int), compare);
-    printf("Groups:\n");
-    int group = 0;
-    for(int i = 0; i < size; i++){
-        if (arr[i] - arr[i - 1] == 1) {
-        continue;
-        
-        }else {
-            if(i - group > 1){
-                printf("Group: ");
-                for (int j = group; j < i; j++){
-                    printf("%d", arr[j]);
+    //sorting logic
+    for(int i = 0; i < n - 1; i++){
+        swap = false;
 
-                }
-                printf("\n");
+        for(int j = 0; j < n - 1 - i; j++){
+            if(arr[j] > arr[j + 1]){
+                int temp = arr[j];
+                arr[j] = arr[j + 1];
+                arr[j + 1] = temp;
+                swap = true;
+
             }
-            group = i;
         }
-    }
-    if (size - group > 1) {
-        printf("Group: ");
-        for (int j = group; j < size; j++) {
-            printf("%d ", arr[j]);
-        }
-        printf("\n");
+        if (!swap) break;
     }
 }
 
+//grouping logic
+typedef struct {
+    int** groups;      // array of int arrays
+    int* sizes;        // size of each group
+    int count;         // number of groups
+} GroupResult;
+
+GroupResult grouping(int* arr, int size) {
+    if (size <= 0) {
+        GroupResult empty = {NULL, NULL, 0};
+        return empty;
+    }
+
+    bblsort(arr, size);  // sort input array
+
+    // Worst-case: every element is its own group
+    int** groups = (int**)malloc(size * sizeof(int*));
+    int* sizes = (int*)calloc(size, sizeof(int));
+    int group_count = 0;
+
+    int* current_group = (int*)malloc(size * sizeof(int));
+    int current_size = 0;
+
+    for (int i = 0; i < size; i++) {
+        if (current_size == 0) {
+            current_group[current_size++] = arr[i];
+        } else {
+            if (arr[i] - current_group[current_size - 1] <= 1 &&
+                arr[i] - current_group[current_size - 1] >= -1) {
+                current_group[current_size++] = arr[i];
+            } else {
+                // Save previous group
+                groups[group_count] = (int*)malloc(current_size * sizeof(int));
+                memcpy(groups[group_count], current_group, current_size * sizeof(int));
+                sizes[group_count] = current_size;
+                group_count++;
+
+                // Start new group
+                current_size = 0;
+                current_group[current_size++] = arr[i];
+            }
+        }
+    }
+
+    // Save final group
+    if (current_size > 0) {
+        groups[group_count] = (int*)malloc(current_size * sizeof(int));
+        memcpy(groups[group_count], current_group, current_size * sizeof(int));
+        sizes[group_count] = current_size;
+        group_count++;
+    }
+
+    free(current_group);
+
+    GroupResult result = {groups, sizes, group_count};
+    return result;
+}
 
 int main(){
     stdio_init_all();
@@ -182,7 +224,7 @@ int main(){
        uint32_t mask = 0;
         // mux 1: SS1 - SS4
         adc_select_input(0); // Select the ADC pin to MUX 1
-        for(uint8_t i = 0; i < 16; i++){
+        for (uint8_t i = 0; i < 16; i++){
             gpio_put(SS1, select_configs[i][0]);
             gpio_put(SS2, select_configs[i][1]);
             gpio_put(SS3, select_configs[i][2]);
@@ -203,19 +245,54 @@ int main(){
             (data_stream << i + 15) | detected; // set the ith sensor to be this
         }
         
-        //check 
-        int* arr = (int*) calloc(1, sizeof(int));
-        int* arr1 = (int*) calloc(1, sizeof(int));
-        uint8_t count = 0;
-        for(uint8_t num = 0; num < 32; num++){
-            uint8_t sensorvalue = bitread(data_stream, num);
-            if(sensorvalue == 1){
-                arr[count] = num;
-                count++;
-                arr = (int*) realloc(arr, (count+1) * sizeof(int));
-            }
-            
+        int arr[32];
+        int size = sizeof(arr) / sizeof(arr[0]);
+        for (int i = 0; i < 32; i++){
+            arr[i] = bitread(data_stream, i);
         }
+        
+        GroupResult result = grouping(arr, size);
+        int average = 0;
+        //group array
+        int* group;
+        group = (int *)malloc(1 * sizeof(int));
+        float senseavg = 0;
+        float linedir = 0;
+        for (int i = 0; i < result.count; i++) {
+            printf("Group %d: ", i + 1);
+            int total = 0;
+            for (int j = 0; j < result.sizes[i]; j++) {
+                printf("%d ", result.groups[i][j]);
+                total += (result.groups[i][j]);
+                if ((j - 1) == result.sizes[i]){
+                    average = total/j;
+                }
+            }
+
+            group[i] = sense_pos[average];
+            int *temp = (int*)realloc(group, (i + 1) * sizeof(int));
+
+
+            
+
+
+            printf("\n");
+        }
+
+        int glength = sizeof(group) / sizeof(group[0]);
+        for (int i = 0; i < glength; i++){
+            senseavg += group[i];
+            linedir = senseavg/i;
+        }
+        
+
+        
+
+
+
+            
+
+        
 
 
 
