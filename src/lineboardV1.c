@@ -70,25 +70,21 @@ const float sense_pos[] = {
 
 void i2c1_irq_handler(){
     uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
+    uint8_t rx_size = 0;
     if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
-        while(i2c1->hw->rxflr > 0){
-            uint8_t data = i2c1->hw->data_cmd & 0xFF;
-            if(pointer_rx == 0){
-                size_rx = data;
-            }else if(size_rx - 1 < RX_BUFFER_MAX_SIZE){
-                rx_buffer[pointer_rx] = data;
-            }
-            pointer_rx ++;
+        uint32_t value = i2c1->hw->data_cmd;
+        if(value & I2C_IC_DATA_CMD_FIRST_DATA_BYTE_BITS){
+            rx_size = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
+        }else{
+            rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
+            pointer_rx++;
         }
     }
     if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
-        if(pointer_tx > 0){ // If there is data to be sent, send all of it
-            i2c1->hw->data_cmd = tx_size;
-            for(int i = 0; i < pointer_tx; i++){ // FiFo
-                i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
-            }
+        if(pointer_tx > 0){ // If there is data to be sent, send the first byte and increment
+            i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
             (void)i2c1->hw->clr_rd_req; // clear read request interrupt
-            pointer_tx = 0; // reset the data buffer
+            pointer_tx++; // reset the data buffer
         }
     }
     if (intr_stat & I2C_IC_INTR_STAT_R_TX_ABRT_BITS) {
