@@ -38,6 +38,7 @@
 #define LED_FREQ 800000
 #define RGB_LED_PIN 18
 #define CONFIG_PACKET_SIZE 8
+#define LINE_DATA_PACKET_SIZE 8
 // data buffers
 // realistically should be created dynamically, but use this for now
 static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
@@ -52,6 +53,10 @@ typedef struct {
     float line_threshold;
 }config_settings_t;
 
+typedef struct{
+    float line_dir; // in degrees
+    float line_dist;
+}linedata_t;
 /*
 SemaphoreHandle_t tx_buffer_sem = NULL;
 SemaphoreHandle_t rx_buffer_sem = NULL;
