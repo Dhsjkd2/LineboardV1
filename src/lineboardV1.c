@@ -37,6 +37,7 @@
 #define BLINKY_PIN 0
 #define LED_FREQ 800000
 #define RGB_LED_PIN 18
+#define CONFIG_PACKET_SIZE 8
 // data buffers
 // realistically should be created dynamically, but use this for now
 static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
@@ -45,6 +46,11 @@ volatile uint8_t pointer_tx = 0; // Pointer for TX buffer
 volatile uint8_t pointer_rx = 0; // Pointer for RX buffer
 uint8_t size_tx = 0;
 uint8_t size_rx = 0;
+
+typedef struct {
+    uint8_t color[4];
+    float line_threshold;
+}config_settings_t;
 
 /*
 SemaphoreHandle_t tx_buffer_sem = NULL;
@@ -57,10 +63,8 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 #define RX_SEM_LOCK if(xSemaphoreTake(rx_buffer_sem, pdMS_TO_TICKS(SEM_MAX_TIMEOUT_MS))){
 #define RX_SEM_UNLOCK xSemaphoreGive(rx_buffer_sem);}
 */
-// STDIO macro functions
 #define LOG(X) do{if(stdio_usb_connected()){printf(X);}}while(0);
 
-// sensor angles
 const float sense_pos[32] = {
     11.25f, 22.5f, 33.75f, 45.0f, 56.25f, 67.5f,
     78.75f, 90.0f, 101.25f, 112.5f, 123.75f, 135.0f, 
@@ -124,6 +128,7 @@ void i2c1_irq_handler(){
         }else{
             rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
             pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE; // prevent buffer overflowing here
+            size_rx++;
         }
     }
     if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
@@ -151,13 +156,10 @@ int main(){
     stdio_init_all();
 
 
-    // initialise all peripherals needed
     // NEED THIS ORDER: Set slave mode, init i2c periph, then init GPIOs
-    // bus config
     i2c_set_slave_mode(i2c1, true, SLAVE_ADDR);
     i2c_init(i2c1, 400 * 1000); // 400000 khz
-    
-    // i2c peripheral
+
     gpio_init(I2C_SDA);
     gpio_set_function(I2C_SDA, GPIO_FUNC_I2C);
     gpio_pull_up(I2C_SDA);
@@ -165,23 +167,17 @@ int main(){
     gpio_set_function(I2C_SCL, GPIO_FUNC_I2C);
     gpio_pull_up(I2C_SCL);
     
-    
-    // enable interrupts
     i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
     irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
     irq_set_enabled(I2C1_IRQ, true);
     irq_set_priority(I2C1_IRQ, 0); // Highest priority
 
-    // ADC
-    // Init ADC
     adc_init();
     adc_gpio_init(LINE_INPUT1);
     adc_gpio_init(LINE_INPUT2);
-    // DO NOT SELECT THE INPUT HERE!!
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
-    int linethreshold = 0;
+    float linethreshold = 0;
     
-    // initialise select pins
     gpio_init(SS1);
     gpio_set_dir(SS1, GPIO_OUT);
     gpio_init(SS2);
@@ -199,14 +195,6 @@ int main(){
     gpio_init(SS8);
     gpio_set_dir(SS8, GPIO_OUT);
 
-    // Data sems
-    // Create them if they don't exist
-    
-    //if(rx_buffer_sem == NULL){rx_buffer_sem = xSemaphoreCreateMutex();}
-    //if(tx_buffer_sem == NULL){tx_buffer_sem = xSemaphoreCreateMutex();}
-    
-    //LOG("Init complete... Starting main task!\n")
-
     // init RGB LEDs
     /*
     PIO pio = pio1;
@@ -218,35 +206,26 @@ int main(){
         printf("Sending PIO data!");
     }
     */
+    /*
     gpio_init(BLINKY_PIN);
     gpio_set_dir(BLINKY_PIN, GPIO_OUT);
     uint32_t data_stream = 0;
-    uint8_t checksum = 0;
-    
-    //finally, enable watchdog
+    */
     watchdog_enable(1500, 1);
-    // To-do: put main loop
-    uint8_t datas[4] = {'C', 'C', 'C', '\n'};
+    //uint8_t datas[4] = {'C', 'C', 'C', '\n'};
+    config_settings_t current_config = {0, 0}; // blank
+    uint8_t checksum = 0;
     for(;;){
-        //Main Loop
+
         watchdog_update();
         checksum = 0;
-        // Test code
-        // Will echo the data sent from ESP32
-        /*
-        LOG("ON");
-        gpio_put(BLINKY_PIN, 1);
-        sleep_ms(200);
-        LOG("OFF");
-        gpio_put(BLINKY_PIN, 0);
-        sleep_ms(200);
-        */
-        checksum = crc8f(0x00, 3, &datas[0]);
-        datas[3] = checksum;
-        if(size_tx == 0){
-            memcpy(&tx_buffer[0], &datas[0], sizeof(datas)/sizeof(uint8_t));
-            size_tx = sizeof(datas)/sizeof(uint8_t);
+        
+        if(size_rx == CONFIG_PACKET_SIZE){
+            // copy config settings only when all the bytes have been recieved
+            memcpy(&current_config.color, &rx_buffer[0], 4);
+            memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
         }
+
         //Logic:
         //1. Toggles through all of the MUX pin configurations for BOTH multiplexers and saves them to a buffer
         //2. Process the value and copy to the dedicated RX and TX buffers
@@ -276,13 +255,7 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i + 15);
         }
-        
-        // after all processing:
-        // Use memcpy() to move the data to the tx_buffer
-        //TX_SEM_LOCK
-        //memcpy();
-        //TX_SEM_UNLOCK
-        
+
         
     }
     return 0;
