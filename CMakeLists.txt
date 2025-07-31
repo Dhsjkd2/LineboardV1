@@ -41,10 +41,10 @@ pico_sdk_init()
 add_executable(lineboardV1 
     src/lineboardV1.c 
     src/multiplexer.c
-    lib/nanopb/linedatapacket.pb.c
-    lib/nanopb/pb_encode.c
-    lib/nanopb/pb_decode.c
-    lib/nanopb/pb_common.c
+    #lib/nanopb/linedatapacket.pb.c
+    #lib/nanopb/pb_encode.c
+    #lib/nanopb/pb_decode.c
+    #lib/nanopb/pb_common.c
     #src/ws2812.pio
 )
 
