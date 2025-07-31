@@ -27,7 +27,7 @@ set(PICO_BOARD pico CACHE STRING "Board type")
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
-include(FreeRTOS_Kernel_import.cmake)
+#include(FreeRTOS_Kernel_import.cmake)
 
 project(lineboardV1 C CXX ASM)
 
@@ -35,7 +35,7 @@ project(lineboardV1 C CXX ASM)
 pico_sdk_init()
 
 # PIO stuff
-#pico_generate_pio_header(${PROJECT_NAME} ${CMAKE_CURRENT_LIST_DIR}/lib/ws2812.pio)
+#pico_generate_pio_header(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/src/ws2812.pio OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 # Add executable. Default name is the project name, version 0.1
 add_executable(lineboardV1 
@@ -45,7 +45,11 @@ add_executable(lineboardV1
     lib/nanopb/pb_encode.c
     lib/nanopb/pb_decode.c
     lib/nanopb/pb_common.c
+    #src/ws2812.pio
 )
+
+target_compile_options(lineboardV1 PRIVATE -O0 -g)
+
 
 pico_set_program_name(lineboardV1 "lineboardV1")
 pico_set_program_version(lineboardV1 "0.1")
@@ -62,23 +66,28 @@ pico_enable_stdio_usb(lineboardV1 1)
 # Add the standard library to the build
 target_link_libraries(${PROJECT_NAME}
         pico_stdlib
-        FreeRTOS-Kernel-Heap4
+        #FreeRTOS-Kernel-Heap4
 )
+target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wno-unused-parameter -fms-extensions)
 
 # Add the standard include files to the build
 target_include_directories(lineboardV1 PUBLIC
         ${CMAKE_CURRENT_LIST_DIR}
-        ${CMAKE_CURRENT_LIST_DIR}/lib/nanopb
+        #${CMAKE_CURRENT_LIST_DIR}/lib/nanopb
         ${CMAKE_CURRENT_LIST_DIR}/src
 )
 
 # Add any user requested libraries
 target_link_libraries(${PROJECT_NAME} 
+        pico_i2c_slave
         hardware_i2c
         hardware_watchdog
         hardware_adc
         hardware_irq
+        #hardware_pio
+        hardware_clocks
 )
+
 
 pico_add_extra_outputs(lineboardV1)
 
