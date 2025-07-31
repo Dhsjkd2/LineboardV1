@@ -233,6 +233,7 @@ int main(){
             memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
         }
         /*-- START OF PROCESSING --*/
+        // mux 1L SS1 - SS4
         adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
             gpio_put(SS1, select_configs[i][0]);
@@ -255,6 +256,9 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i + 15);
         }
+
+
+
         // populate current_data
         /*-- END OF PROCESSING --*/
         // copies data into TX buffer
