@@ -214,12 +214,14 @@ int main(){
     /*
     gpio_init(BLINKY_PIN);
     gpio_set_dir(BLINKY_PIN, GPIO_OUT);
-    uint32_t data_stream = 0;
+    
     */
     watchdog_enable(1500, 1);
     //uint8_t datas[4] = {'C', 'C', 'C', '\n'};
     config_settings_t current_config = {0, 0}; // blank
+    linedata_t current_data = {0, 0};
     uint8_t checksum = 0;
+    uint32_t data_stream = 0;
     for(;;){
 
         watchdog_update();
@@ -230,14 +232,7 @@ int main(){
             memcpy(&current_config.color, &rx_buffer[0], 4);
             memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
         }
-
-        //Logic:
-        //1. Toggles through all of the MUX pin configurations for BOTH multiplexers and saves them to a buffer
-        //2. Process the value and copy to the dedicated RX and TX buffers
-        //You don't need to manually transmit data, that is handled by the IRQ. The IRQ will just send whatever data is in the TX buffer unless it is empty, so do not partially copy data into it
-        
-        // contains a serialised data string where each bit corresponds to the status of a sensor unit
-        // mux 1: SS1 - SS4
+        /*-- START OF PROCESSING --*/
         adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
             gpio_put(SS1, select_configs[i][0]);
@@ -260,8 +255,11 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i + 15);
         }
-
-        
+        // populate current_data
+        /*-- END OF PROCESSING --*/
+        // copies data into TX buffer
+        memcpy(&tx_buffer[0], &current_data.line_dir, sizeof(float));
+        memcpy(&tx_buffer[4], &current_data.line_dist, sizeof(float));
     }
     return 0;
 }
