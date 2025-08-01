@@ -13,10 +13,9 @@
 //#include "FreeRTOS.h"
 //#include "task.h" 
 //#include "semphr.h"
-// custom libraries
 #include "multiplexer.h"
 
-// defines
+/* -- DEFINES -- */
 #define SLAVE_ADDR 0x34
 #define MAXIMUM_NUM_NEOPIXELS 32
 #define I2C_SDA 14
@@ -38,9 +37,10 @@
 #define LED_FREQ 800000
 #define RGB_LED_PIN 18
 #define CONFIG_PACKET_SIZE 8
-#define LINE_DATA_PACKET_SIZE 8
-// data buffers
-// realistically should be created dynamically, but use this for now
+#define LINE_DATA_PACKET_SIZE 9
+#define MAX_BLOBS_SIZE 32
+
+/* -- DATA BUFFERS -- */
 static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
 static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
 volatile uint8_t pointer_tx = 0; // Pointer for TX buffer
@@ -48,6 +48,7 @@ volatile uint8_t pointer_rx = 0; // Pointer for RX buffer
 uint8_t size_tx = 0;
 uint8_t size_rx = 0;
 
+/* -- TYPEDEFS -- */
 typedef struct {
     uint8_t color[4];
     float line_threshold;
@@ -55,8 +56,11 @@ typedef struct {
 
 typedef struct{
     float line_dir; // in degrees
-    float line_dist;
+    float line_dist; // in cm
+    uint8_t checksum; // CRC8
 }linedata_t;
+
+/* -- FREERTOS SHIT --  */
 /*
 SemaphoreHandle_t tx_buffer_sem = NULL;
 SemaphoreHandle_t rx_buffer_sem = NULL;
@@ -70,7 +74,8 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 */
 #define LOG(X) do{if(stdio_usb_connected()){printf(X);}}while(0);
 
-const float sense_pos[32] = {
+/* -- CONSTANTS -- */
+static const float sense_pos[32] = {
     11.25f, 22.5f, 33.75f, 45.0f, 56.25f, 67.5f,
     78.75f, 90.0f, 101.25f, 112.5f, 123.75f, 135.0f, 
     146.25f, 157.5f, 168.75f, 180.0f, 191.25f, 202.5f,
@@ -78,7 +83,6 @@ const float sense_pos[32] = {
     281.25f, 292.5f, 303.75f, 315.0f, 326.25f, 337.5f,
     348.75f, 360.0f
 };
-// CRC table
 static const uint8_t CRC_Table[] = {
     0x00,0x97,0xB9,0x2E,0xE5,0x72,0x5C,0xCB,
     0x5D,0xCA,0xE4,0x73,0xB8,0x2F,0x01,0x96,
@@ -114,52 +118,17 @@ static const uint8_t CRC_Table[] = {
     0xF7,0x60,0x4E,0xD9,0x12,0x85,0xAB,0x3C
 };
 
-uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer){
-    // the 'f' on the end doesn't mean float, it means FAST
-    // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
-    while(size--){
-        crc = crc ^ *pBuffer++;
-        crc = CRC_Table[crc & 0xFF];
-    }
-    return crc;
-}
+/* -- FUNCTION DECLARATIONS -- */
 
-void i2c1_irq_handler(){
-    uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
-    if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
-        uint32_t value = i2c1->hw->data_cmd;
-        if(value & I2C_IC_DATA_CMD_FIRST_DATA_BYTE_BITS){
-            size_rx = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
-        }else{
-            rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
-            pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE; // prevent buffer overflowing here
-            size_rx++;
-        }
-    }
-    if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
-        if(!(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)){
-            if(size_tx > 0){
-                if(pointer_tx < size_tx){ // If there is data to be sent, send the first byte and increment
-                    i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
-                    pointer_tx++; // reset the data buffer
-                }else{
-                    pointer_tx = 0;
-                    i2c1->hw->clr_rd_req;
-                }
-            }
-        }
-        i2c1->hw->clr_rd_req; // clear read request interrupt
-    }
-    if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
-        pointer_tx = 0;
-        i2c1->hw->clr_tx_abrt;
-    }
-}
+uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer); // first param should always be 0x00
+void i2c1_irq_handler();
+void calibrate_sensors();
+void calculate_line(uint32_t datastream, linedata_t* line_data);
+bool calculate_blobs(uint32_t datastream); // return false if no blobs detected
+
 
 int main(){
-    
     stdio_init_all();
-
 
     // NEED THIS ORDER: Set slave mode, init i2c periph, then init GPIOs
     i2c_set_slave_mode(i2c1, true, SLAVE_ADDR);
@@ -211,17 +180,16 @@ int main(){
         printf("Sending PIO data!");
     }
     */
-    /*
-    gpio_init(BLINKY_PIN);
-    gpio_set_dir(BLINKY_PIN, GPIO_OUT);
-    
-    */
+
     watchdog_enable(1500, 1);
-    //uint8_t datas[4] = {'C', 'C', 'C', '\n'};
+    // uint8_t datas[4] = {'C', 'C', 'C', '\n'};
     config_settings_t current_config = {0, 0}; // blank
     linedata_t current_data = {0, 0};
     uint8_t checksum = 0;
     uint32_t data_stream = 0;
+
+    // BEFORE START, MUST CALIBRATE
+    calibrate_sensors();
     for(;;){
 
         watchdog_update();
@@ -232,7 +200,13 @@ int main(){
             memcpy(&current_config.color, &rx_buffer[0], 4);
             memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
         }
+
+        /* -- LOOP SETUP --*/
+
+
+
         /*-- START OF PROCESSING --*/
+
         // mux 1L SS1 - SS4
         adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
@@ -256,9 +230,12 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i + 15);
         }
+    
+        // whatever processing code should just "parse" data_stream
+        current_data.line_dir = PLACEHOLDER;
+        current_data.line_dist = PLACEHOLDER;
 
-
-
+        current_data.checksum = crc8f(0x00, 8, )
         // populate current_data
         /*-- END OF PROCESSING --*/
         // copies data into TX buffer
@@ -268,3 +245,90 @@ int main(){
     return 0;
 }
 
+uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer){
+    // the 'f' on the end doesn't mean float, it means FAST
+    // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
+    while(size--){
+        crc = crc ^ *pBuffer++;
+        crc = CRC_Table[crc & 0xFF];
+    }
+    return crc;
+}
+
+/* -- FUNCTION DEFINITIONS -- */
+
+void i2c1_irq_handler(){
+    uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
+    if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
+        uint32_t value = i2c1->hw->data_cmd;
+        if(value & I2C_IC_DATA_CMD_FIRST_DATA_BYTE_BITS){
+            size_rx = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
+        }else{
+            rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
+            pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE; // prevent buffer overflowing here
+            size_rx++;
+        }
+    }
+    if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
+        if(!(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)){
+            if(size_tx > 0){
+                if(pointer_tx < size_tx){ // If there is data to be sent, send the first byte and increment
+                    i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+                    pointer_tx++; // reset the data buffer
+                }else{
+                    pointer_tx = 0;
+                    i2c1->hw->clr_rd_req;
+                }
+            }
+        }
+        i2c1->hw->clr_rd_req; // clear read request interrupt
+    }
+    if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
+        pointer_tx = 0;
+        i2c1->hw->clr_tx_abrt;
+    }
+}
+
+void calibrate_sensors(){
+
+}
+
+bool calculate_blobs(uint32_t datastream){
+    int num_sens_on_line = 0;
+    int cnt = 0; // essentially the num blobs found
+    bool lf_start = true;
+    uint32_t starts[MAX_BLOBS_SIZE];
+    uint32_t ends[MAX_BLOBS_SIZE];
+    for(uint32_t i = 0; i < 32; i++){
+        if(datastream & (1 << i)){
+            num_sens_on_line++;
+        }
+    }
+    if(num_sens_on_line = 0){
+        return false;
+    }
+    for(uint32_t i = 0; i < 32; i++){
+        if(lf_start){
+            if(datastream & (1 << i)){
+                starts[cnt] = i;
+                lf_start = false;
+                cnt ++;
+            }
+        }else{
+            if(!(datastream & (1 << i))){
+                lf_start = true;
+                ends[cnt - 1] = i - 1;
+            }
+        }
+    }
+    // INSERT CODE HERE:
+    // Only take the furthest two blobs
+
+    return true;
+}
+
+void calculate_line(uint32_t datastream, linedata_t* line_data){
+    if(calculate_blobs(datastream)){
+
+    }
+}
