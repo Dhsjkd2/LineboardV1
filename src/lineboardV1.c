@@ -40,12 +40,12 @@
 #define MAX_BLOBS_SIZE 32
 
 /* -- DATA BUFFERS -- */
-static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
-static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
+volatile static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
+volatile static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
 volatile uint8_t pointer_tx = 0; // Pointer for TX buffer
 volatile uint8_t pointer_rx = 0; // Pointer for RX buffer
-uint8_t size_tx = 0;
-uint8_t size_rx = 0;
+volatile uint8_t size_tx = 0;
+volatile uint8_t size_rx = 0;
 
 /* -- TYPEDEFS -- */
 typedef struct {
@@ -71,7 +71,21 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 #define RX_SEM_LOCK if(xSemaphoreTake(rx_buffer_sem, pdMS_TO_TICKS(SEM_MAX_TIMEOUT_MS))){
 #define RX_SEM_UNLOCK xSemaphoreGive(rx_buffer_sem);}
 */
+
+/* -- MACROS -- */
+
 #define LOG(X) do{if(stdio_usb_connected()){printf(X);}}while(0);
+#define HEX_DUMP_LINE(label, buffer, len) do {                              \
+    printf("%s (%zu): ", label, (size_t)(len));                             \
+    for (size_t _i = 0; _i < (size_t)(len); _i++)                           \
+        printf("%02X ", ((const uint8_t *)(buffer))[_i]);                  \
+    printf("| ");                                                           \
+    for (size_t _i = 0; _i < (size_t)(len); _i++) {                         \
+        char _c = ((const uint8_t *)(buffer))[_i];                          \
+        printf("%c", (_c >= 32 && _c <= 126) ? _c : '.');                   \
+    }                                                                       \
+    printf("\n");                                                           \
+} while (0)
 
 /* -- CONSTANTS -- */
 static const float sense_pos[32] = {
@@ -124,23 +138,23 @@ void i2c1_irq_handler(){
     uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
 
     if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
-        uint32_t value = i2c1->hw->data_cmd; // Read to clear
-        if(value & I2C_IC_DATA_CMD_FIRST_DATA_BYTE_BITS){
-            //size_rx = (uint8_t) (value & I2C_IC_DATA_CMD_DAT_BITS);
-        }else{
+        while(i2c1->hw->status & I2C_IC_STATUS_RFNE_BITS){
+            uint32_t value = i2c1->hw->data_cmd; // Read to clear
             rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
-            pointer_rx++;
+            pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE;
             size_rx++;
         }
     }
     if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
         if(size_tx > 0){
-            // If there is data to be sent, send the first byte and increment
             i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
-            pointer_tx ++; 
+            pointer_tx  = (pointer_tx + 1) % TX_BUFFER_MAX_SIZE; 
             size_tx --;
+            i2c1->hw->clr_rd_req; // clear read request interrupt
+        }else{
+            i2c1->hw->data_cmd = (uint32_t) 0xFF; // tx_empty
+            i2c1->hw->clr_rd_req;
         }
-        i2c1->hw->clr_rd_req; // clear read request interrupt
     }
     if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
         pointer_tx = 0;
@@ -208,7 +222,8 @@ uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer){
 
 int main(){
     stdio_init_all();
-
+    memset(&rx_buffer[0], 0, RX_BUFFER_MAX_SIZE);
+    memset(&tx_buffer[0], 0, TX_BUFFER_MAX_SIZE);
     // NEED THIS ORDER: Set slave mode, init i2c periph, then init GPIOs
     i2c_init(i2c1, 400 * 1000); 
     i2c_set_slave_mode(i2c1, true, I2C1_PERIPHERAL_ADDR);
@@ -218,10 +233,10 @@ int main(){
     gpio_pull_up(I2C_SDA);
     gpio_pull_up(I2C_SCL);
     
-    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS); // | I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
+    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
     irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
     irq_set_enabled(I2C1_IRQ, true);
-    /*
+    
     adc_init();
     adc_gpio_init(LINE_INPUT1);
     adc_gpio_init(LINE_INPUT2);
@@ -244,7 +259,7 @@ int main(){
     gpio_set_dir(SS7, GPIO_OUT);
     gpio_init(SS8);
     gpio_set_dir(SS8, GPIO_OUT);
-    */
+    
     // init RGB LEDs
     /*
     PIO pio = pio1;
@@ -257,7 +272,6 @@ int main(){
     }
     */
     watchdog_enable(1500, 1);
-    uint8_t datas[4] = {'C', 'C', 'C', '\n'};
     //config_settings_t current_config = {0, 0}; // blank
     //linedata_t current_data = {0, 0};
     uint8_t checksum = 0;
@@ -267,12 +281,10 @@ int main(){
     //calibrate_sensors();
     for(;;){
         watchdog_update();
-        checksum = crc8f(0x00, 3, &datas[0]);
-        datas[3] = checksum;
-        if(size_tx == 0){
-            memcpy(&tx_buffer[0], &datas[0], sizeof(datas)/sizeof(uint8_t));
-            size_tx = sizeof(datas)/sizeof(uint8_t);
-        }
+        memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
+        size_tx += size_rx;
+        size_rx = 0;
+        sleep_ms(100);
         /*
         if(size_rx == CONFIG_PACKET_SIZE){
             // copy config settings only when all the bytes have been recieved
