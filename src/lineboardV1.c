@@ -86,91 +86,12 @@ uint8_t bitread(uint32_t data_stream, uint8_t selectedbit){
     if (selectedbit < 32) {
         return (data_stream >> selectedbit) & 0x01;
     }
-    return 0; // Or handle invalid bit index
+    return 0; //handle invalid bit index
 }
 
 
-int compare(const void *a, const void *b){
-    return (*(int*)a - *(int*)b);
-}
 
-void bblsort(int arr[], int n){
-    bool swap = false;
 
-    //sorting logic
-    for(int i = 0; i < n - 1; i++){
-        swap = false;
-
-        for(int j = 0; j < n - 1 - i; j++){
-            if(arr[j] > arr[j + 1]){
-                int temp = arr[j];
-                arr[j] = arr[j + 1];
-                arr[j + 1] = temp;
-                swap = true;
-
-            }
-        }
-        if (!swap) break;
-    }
-}
-
-//grouping logic
-typedef struct {
-    int** groups;      // array of int arrays
-    int* sizes;        // size of each group
-    int count;         // number of groups
-} GroupResult;
-
-GroupResult grouping(int* arr, int size) {
-    if (size <= 0) {
-        GroupResult empty = {NULL, NULL, 0};
-        return empty;
-    }
-
-    bblsort(arr, size);  // sort input array
-
-    // Worst-case: every element is its own group
-    int** groups = (int**)malloc(size * sizeof(int*));
-    int* sizes = (int*)calloc(size, sizeof(int));
-    int group_count = 0;
-
-    int* current_group = (int*)malloc(size * sizeof(int));
-    int current_size = 0;
-
-    for (int i = 0; i < size; i++) {
-        if (current_size == 0) {
-            current_group[current_size++] = arr[i];
-        } else {
-            if (arr[i] - current_group[current_size - 1] <= 1 &&
-                arr[i] - current_group[current_size - 1] >= -1) {
-                current_group[current_size++] = arr[i];
-            } else {
-                // Save previous group
-                groups[group_count] = (int*)malloc(current_size * sizeof(int));
-                memcpy(groups[group_count], current_group, current_size * sizeof(int));
-                sizes[group_count] = current_size;
-                group_count++;
-
-                // Start new group
-                current_size = 0;
-                current_group[current_size++] = arr[i];
-            }
-        }
-    }
-
-    // Save final group
-    if (current_size > 0) {
-        groups[group_count] = (int*)malloc(current_size * sizeof(int));
-        memcpy(groups[group_count], current_group, current_size * sizeof(int));
-        sizes[group_count] = current_size;
-        group_count++;
-    }
-
-    free(current_group);
-
-    GroupResult result = {groups, sizes, group_count};
-    return result;
-}
 
 int main(){
     stdio_init_all();
@@ -244,57 +165,54 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             (data_stream << i + 15) | detected; // set the ith sensor to be this
         }
+        int array [32]; //make dynamic array 
+        int j = 0;
         
-        int arr[32];
-        int size = sizeof(arr) / sizeof(arr[0]);
-        for (int i = 0; i < 32; i++){
-            arr[i] = bitread(data_stream, i);
-        }
-        
-        GroupResult result = grouping(arr, size);
-        int average = 0;
-        //group array
-        int* group;
-        group = (int *)malloc(1 * sizeof(int));
-        float senseavg = 0;
-        float linedir = 0;
-        for (int i = 0; i < result.count; i++) {
-            printf("Group %d: ", i + 1);
-            int total = 0;
-            for (int j = 0; j < result.sizes[i]; j++) {
-                printf("%d ", result.groups[i][j]);
-                total += (result.groups[i][j]);
-                if ((j - 1) == result.sizes[i]){
-                    average = total/j;
+        int sensesum = 0;
+        int senseavg = 0;
+        for(int i = 0; i < 31; i++){
+            int sense1 = bitread(data_stream, i);
+            int loopcount = 0;
+            if (sense1 == 1){
+                int sense2 = bitread(data_stream, (i+1));
+                array[j] = i + 1;
+                loopcount++;
+                if (sense2 == 1){
+                    array[j + 1] = i + 2; //Position in the uint32_t data type, starting from 1
+                    j = j + 2; 
+                  }
+                if (sense2 == 0){
+                    //after grouping
+                    if (loopcount == 0){
+                        continue;
+                    }else{
+                       for(int k = 0; k < array.length(); k++){
+                        sensesum += array[k];
+                        senseavg = sensesum/array.length();
+                    } 
+                    }
+                    
+
+                }//else throw error (not important yet)
+                
+            }else{
+                if (loopcount == 0){
+                    continue;
+                }else{
+                    for(int k = 0; k < array.length(); k++){
+                        sensesum += array[k];
+                        senseavg = sensesum/array.length();
+                    }
                 }
             }
-
-            group[i] = sense_pos[average];
-            int *temp = (int*)realloc(group, (i + 1) * sizeof(int));
-
-
-            
-
-
-            printf("\n");
         }
-
-        int glength = sizeof(group) / sizeof(group[0]);
-        for (int i = 0; i < glength; i++){
-            senseavg += group[i];
-            linedir = senseavg/i;
-        }
-        
-
-        
-
 
 
             
 
         
 
-
+        
 
         
         
