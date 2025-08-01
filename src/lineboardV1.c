@@ -16,11 +16,10 @@
 #include "multiplexer.h"
 
 /* -- DEFINES -- */
-#define SLAVE_ADDR 0x34
+#define I2C1_PERIPHERAL_ADDR 0x30
 #define MAXIMUM_NUM_NEOPIXELS 32
 #define I2C_SDA 14
 #define I2C_SCL 15
-#define I2C_PORT i2c1
 #define LINE_INPUT1 0
 #define LINE_INPUT2 1
 #define RX_BUFFER_MAX_SIZE 256
@@ -118,168 +117,28 @@ static const uint8_t CRC_Table[] = {
     0xF7,0x60,0x4E,0xD9,0x12,0x85,0xAB,0x3C
 };
 
-/* -- FUNCTION DECLARATIONS -- */
-
-uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer); // first param should always be 0x00
-void i2c1_irq_handler();
-void calibrate_sensors();
-void calculate_line(uint32_t datastream, linedata_t* line_data);
-bool calculate_blobs(uint32_t datastream); // return false if no blobs detected
-
-
-int main(){
-    stdio_init_all();
-
-    // NEED THIS ORDER: Set slave mode, init i2c periph, then init GPIOs
-    i2c_set_slave_mode(i2c1, true, SLAVE_ADDR);
-    i2c_init(i2c1, 400 * 1000); // 400000 khz
-
-    gpio_init(I2C_SDA);
-    gpio_set_function(I2C_SDA, GPIO_FUNC_I2C);
-    gpio_pull_up(I2C_SDA);
-    gpio_init(I2C_SCL);
-    gpio_set_function(I2C_SCL, GPIO_FUNC_I2C);
-    gpio_pull_up(I2C_SCL);
-    
-    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
-    irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
-    irq_set_enabled(I2C1_IRQ, true);
-    irq_set_priority(I2C1_IRQ, 0); // Highest priority
-
-    adc_init();
-    adc_gpio_init(LINE_INPUT1);
-    adc_gpio_init(LINE_INPUT2);
-    const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
-    float linethreshold = 0;
-    
-    gpio_init(SS1);
-    gpio_set_dir(SS1, GPIO_OUT);
-    gpio_init(SS2);
-    gpio_set_dir(SS2, GPIO_OUT);
-    gpio_init(SS3);
-    gpio_set_dir(SS3, GPIO_OUT);
-    gpio_init(SS4);
-    gpio_set_dir(SS4, GPIO_OUT);
-    gpio_init(SS5);
-    gpio_set_dir(SS5, GPIO_OUT);
-    gpio_init(SS6);
-    gpio_set_dir(SS6, GPIO_OUT);
-    gpio_init(SS7);
-    gpio_set_dir(SS7, GPIO_OUT);
-    gpio_init(SS8);
-    gpio_set_dir(SS8, GPIO_OUT);
-
-    // init RGB LEDs
-    /*
-    PIO pio = pio1;
-    uint sm = 0;
-    uint offset = pio_add_program(pio, &ws2812_program);
-    ws2812_program_init(pio, sm, offset, RGB_LED_PIN, LED_FREQ, false);
-    for(int i = 0; i < MAXIMUM_NUM_NEOPIXELS; i++){
-        pio_sm_put_blocking(pio, sm, 0x00FF0000);
-        printf("Sending PIO data!");
-    }
-    */
-
-    watchdog_enable(1500, 1);
-    // uint8_t datas[4] = {'C', 'C', 'C', '\n'};
-    config_settings_t current_config = {0, 0}; // blank
-    linedata_t current_data = {0, 0};
-    uint8_t checksum = 0;
-    uint32_t data_stream = 0;
-
-    // BEFORE START, MUST CALIBRATE
-    calibrate_sensors();
-    for(;;){
-
-        watchdog_update();
-        checksum = 0;
-        
-        if(size_rx == CONFIG_PACKET_SIZE){
-            // copy config settings only when all the bytes have been recieved
-            memcpy(&current_config.color, &rx_buffer[0], 4);
-            memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
-        }
-
-        /* -- LOOP SETUP --*/
-
-
-
-        /*-- START OF PROCESSING --*/
-
-        // mux 1L SS1 - SS4
-        adc_select_input(0); // Select the ADC pin to MUX 1
-        for(uint8_t i = 0; i < 16; i++){
-            gpio_put(SS1, select_configs[i][0]);
-            gpio_put(SS2, select_configs[i][1]);
-            gpio_put(SS3, select_configs[i][2]);
-            gpio_put(SS4, select_configs[i][3]);
-            // READ FUNCTION
-            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
-            data_stream |= ((uint32_t)detected << i);
-        }
-        
-        // mux 2L SS5 - SS8
-        adc_select_input(1); // Select the ADC pin to MUX 2
-        for (uint8_t i = 0; i < 16; i++){
-            gpio_put(SS5, select_configs[i][0]);
-            gpio_put(SS6, select_configs[i][1]);
-            gpio_put(SS7, select_configs[i][2]);
-            gpio_put(SS8, select_configs[i][3]);
-            // READ FUNC
-            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
-            data_stream |= ((uint32_t)detected << i + 15);
-        }
-    
-        // whatever processing code should just "parse" data_stream
-        current_data.line_dir = PLACEHOLDER;
-        current_data.line_dist = PLACEHOLDER;
-
-        current_data.checksum = crc8f(0x00, 8, )
-        // populate current_data
-        /*-- END OF PROCESSING --*/
-        // copies data into TX buffer
-        memcpy(&tx_buffer[0], &current_data.line_dir, sizeof(float));
-        memcpy(&tx_buffer[4], &current_data.line_dist, sizeof(float));
-    }
-    return 0;
-}
-
-uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer){
-    // the 'f' on the end doesn't mean float, it means FAST
-    // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
-    while(size--){
-        crc = crc ^ *pBuffer++;
-        crc = CRC_Table[crc & 0xFF];
-    }
-    return crc;
-}
 
 /* -- FUNCTION DEFINITIONS -- */
 
 void i2c1_irq_handler(){
     uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
+
     if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
-        uint32_t value = i2c1->hw->data_cmd;
+        uint32_t value = i2c1->hw->data_cmd; // Read to clear
         if(value & I2C_IC_DATA_CMD_FIRST_DATA_BYTE_BITS){
-            size_rx = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
+            //size_rx = (uint8_t) (value & I2C_IC_DATA_CMD_DAT_BITS);
         }else{
             rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
-            pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE; // prevent buffer overflowing here
+            pointer_rx++;
             size_rx++;
         }
     }
     if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
-        if(!(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)){
-            if(size_tx > 0){
-                if(pointer_tx < size_tx){ // If there is data to be sent, send the first byte and increment
-                    i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
-                    pointer_tx++; // reset the data buffer
-                }else{
-                    pointer_tx = 0;
-                    i2c1->hw->clr_rd_req;
-                }
-            }
+        if(size_tx > 0){
+            // If there is data to be sent, send the first byte and increment
+            i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+            pointer_tx ++; 
+            size_tx --;
         }
         i2c1->hw->clr_rd_req; // clear read request interrupt
     }
@@ -288,7 +147,7 @@ void i2c1_irq_handler(){
         i2c1->hw->clr_tx_abrt;
     }
 }
-
+/*
 void calibrate_sensors(){
 
 }
@@ -332,3 +191,141 @@ void calculate_line(uint32_t datastream, linedata_t* line_data){
 
     }
 }
+*/
+
+uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer){
+    // the 'f' on the end doesn't mean float, it means FAST
+    // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
+    while(size--){
+        crc = crc ^ *pBuffer++;
+        crc = CRC_Table[crc & 0xFF];
+    }
+    return crc;
+}
+
+
+/* -- MAIN FUNCTION -- */
+
+int main(){
+    stdio_init_all();
+
+    // NEED THIS ORDER: Set slave mode, init i2c periph, then init GPIOs
+    i2c_init(i2c1, 400 * 1000); 
+    i2c_set_slave_mode(i2c1, true, I2C1_PERIPHERAL_ADDR);
+    
+    gpio_set_function(I2C_SDA, GPIO_FUNC_I2C);
+    gpio_set_function(I2C_SCL, GPIO_FUNC_I2C);
+    gpio_pull_up(I2C_SDA);
+    gpio_pull_up(I2C_SCL);
+    
+    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS); // | I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
+    irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
+    irq_set_enabled(I2C1_IRQ, true);
+    /*
+    adc_init();
+    adc_gpio_init(LINE_INPUT1);
+    adc_gpio_init(LINE_INPUT2);
+    const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
+    float linethreshold = 0;
+    
+    gpio_init(SS1);
+    gpio_set_dir(SS1, GPIO_OUT);
+    gpio_init(SS2);
+    gpio_set_dir(SS2, GPIO_OUT);
+    gpio_init(SS3);
+    gpio_set_dir(SS3, GPIO_OUT);
+    gpio_init(SS4);
+    gpio_set_dir(SS4, GPIO_OUT);
+    gpio_init(SS5);
+    gpio_set_dir(SS5, GPIO_OUT);
+    gpio_init(SS6);
+    gpio_set_dir(SS6, GPIO_OUT);
+    gpio_init(SS7);
+    gpio_set_dir(SS7, GPIO_OUT);
+    gpio_init(SS8);
+    gpio_set_dir(SS8, GPIO_OUT);
+    */
+    // init RGB LEDs
+    /*
+    PIO pio = pio1;
+    uint sm = 0;
+    uint offset = pio_add_program(pio, &ws2812_program);
+    ws2812_program_init(pio, sm, offset, RGB_LED_PIN, LED_FREQ, false);
+    for(int i = 0; i < MAXIMUM_NUM_NEOPIXELS; i++){
+        pio_sm_put_blocking(pio, sm, 0x00FF0000);
+        printf("Sending PIO data!");
+    }
+    */
+    watchdog_enable(1500, 1);
+    uint8_t datas[4] = {'C', 'C', 'C', '\n'};
+    //config_settings_t current_config = {0, 0}; // blank
+    //linedata_t current_data = {0, 0};
+    uint8_t checksum = 0;
+    uint32_t data_stream = 0;
+
+    // BEFORE START, MUST CALIBRATE
+    //calibrate_sensors();
+    for(;;){
+        watchdog_update();
+        checksum = crc8f(0x00, 3, &datas[0]);
+        datas[3] = checksum;
+        if(size_tx == 0){
+            memcpy(&tx_buffer[0], &datas[0], sizeof(datas)/sizeof(uint8_t));
+            size_tx = sizeof(datas)/sizeof(uint8_t);
+        }
+        /*
+        if(size_rx == CONFIG_PACKET_SIZE){
+            // copy config settings only when all the bytes have been recieved
+            memcpy(&current_config.color, &rx_buffer[0], 4);
+            memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
+        }else{
+            memset(&rx_buffer, 0, RX_BUFFER_MAX_SIZE);
+            size_rx = 0;
+        }
+        */
+        /* -- LOOP SETUP --*/
+
+
+
+        /*-- START OF PROCESSING --*/
+
+        // mux 1L SS1 - SS4
+        /*
+        adc_select_input(0); // Select the ADC pin to MUX 1
+        for(uint8_t i = 0; i < 16; i++){
+            gpio_put(SS1, select_configs[i][0]);
+            gpio_put(SS2, select_configs[i][1]);
+            gpio_put(SS3, select_configs[i][2]);
+            gpio_put(SS4, select_configs[i][3]);
+            // READ FUNCTION
+            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
+            data_stream |= ((uint32_t)detected << i);
+        }
+        
+        // mux 2L SS5 - SS8
+        adc_select_input(1); // Select the ADC pin to MUX 2
+        for (uint8_t i = 0; i < 16; i++){
+            gpio_put(SS5, select_configs[i][0]);
+            gpio_put(SS6, select_configs[i][1]);
+            gpio_put(SS7, select_configs[i][2]);
+            gpio_put(SS8, select_configs[i][3]);
+            // READ FUNC
+            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
+            data_stream |= ((uint32_t)detected << i + 15);
+        }
+        */
+        // whatever processing code should just "parse" data_stream
+        //current_data.line_dir = 0;
+        //current_data.line_dist = 0;
+
+        //current_data.checksum = crc8f(0x00, 8, );
+        // populate current_data
+        /*-- END OF PROCESSING --*/
+        // copies data into TX buffer
+        //memcpy(&tx_buffer[0], &current_data.line_dir, sizeof(float));
+        //memcpy(&tx_buffer[4], &current_data.line_dist, sizeof(float));
+    }
+    return 0;
+}
+
+
