@@ -35,13 +35,13 @@
 #define BLINKY_PIN 0
 #define LED_FREQ 800000
 #define RGB_LED_PIN 18
-#define CONFIG_PACKET_SIZE 8
+#define CONFIG_PACKET_SIZE 9
 #define LINE_DATA_PACKET_SIZE 9
 #define MAX_BLOBS_SIZE 32
 
 /* -- DATA BUFFERS -- */
-volatile static uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
-volatile static uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
+volatile uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
+volatile uint8_t rx_buffer[RX_BUFFER_MAX_SIZE]; // RX buffer
 volatile uint8_t pointer_tx = 0; // Pointer for TX buffer
 volatile uint8_t pointer_rx = 0; // Pointer for RX buffer
 volatile uint8_t size_tx = 0;
@@ -54,8 +54,7 @@ typedef struct {
 }config_settings_t;
 
 typedef struct{
-    float line_dir; // in degrees
-    float line_dist; // in cm
+    float line[2]; // {line_dir, line_dist};
     uint8_t checksum; // CRC8
 }linedata_t;
 
@@ -152,6 +151,7 @@ void i2c1_irq_handler(){
             size_tx --;
             i2c1->hw->clr_rd_req; // clear read request interrupt
         }else{
+            pointer_tx = 0;
             i2c1->hw->data_cmd = (uint32_t) 0xFF; // tx_empty
             i2c1->hw->clr_rd_req;
         }
@@ -207,11 +207,12 @@ void calculate_line(uint32_t datastream, linedata_t* line_data){
 }
 */
 
-uint8_t crc8f(uint8_t crc, size_t size, uint8_t* pBuffer){
+uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
     // the 'f' on the end doesn't mean float, it means FAST
     // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
+    uint8_t* pData = (uint8_t*) pBuffer;
     while(size--){
-        crc = crc ^ *pBuffer++;
+        crc = crc ^ *pData++;
         crc = CRC_Table[crc & 0xFF];
     }
     return crc;
@@ -272,8 +273,8 @@ int main(){
     }
     */
     watchdog_enable(1500, 1);
-    //config_settings_t current_config = {0, 0}; // blank
-    //linedata_t current_data = {0, 0};
+    config_settings_t current_config = {0}; // blank
+    linedata_t current_data;
     uint8_t checksum = 0;
     uint32_t data_stream = 0;
 
@@ -281,9 +282,9 @@ int main(){
     //calibrate_sensors();
     for(;;){
         watchdog_update();
-        memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
-        size_tx += size_rx;
-        size_rx = 0;
+        //memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
+        //size_tx += size_rx;
+        //size_rx = 0;
         sleep_ms(100);
         /*
         if(size_rx == CONFIG_PACKET_SIZE){
@@ -302,7 +303,7 @@ int main(){
         /*-- START OF PROCESSING --*/
 
         // mux 1L SS1 - SS4
-        /*
+        
         adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
             gpio_put(SS1, select_configs[i][0]);
@@ -325,17 +326,20 @@ int main(){
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i + 15);
         }
-        */
-        // whatever processing code should just "parse" data_stream
-        //current_data.line_dir = 0;
-        //current_data.line_dist = 0;
-
-        //current_data.checksum = crc8f(0x00, 8, );
-        // populate current_data
+        
         /*-- END OF PROCESSING --*/
+        // populate current_data
+        current_data.line[0] = 0.0f; // calculated line direction
+        current_data.line[1] = 5.0f;  // calculated line distance
+        current_data.checksum = crc8f(0x00, sizeof(current_data.line), &(current_data.line[0]));
+        
         // copies data into TX buffer
-        //memcpy(&tx_buffer[0], &current_data.line_dir, sizeof(float));
-        //memcpy(&tx_buffer[4], &current_data.line_dist, sizeof(float));
+        memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
+        memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
+        memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
+        size_tx += 2*sizeof(float) + sizeof(uint8_t);
+        //printf("Checksum: 0x%02x\n", current_data.checksum);
+        //HEX_DUMP_LINE("TX buffer", &tx_buffer[0], size_tx);
     }
     return 0;
 }
