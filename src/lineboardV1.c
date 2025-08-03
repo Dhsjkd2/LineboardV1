@@ -346,11 +346,11 @@ int main(){
         // copies data into TX buffer if it is empty(can only fit one)
         if(!size_tx){
             // disable interrupts to prevent memcpy from being disrupted
-            save_and_disable_interrupts();
+            uint32_t restore_status = save_and_disable_interrupts();
             memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
-            restore_interrupts();
+            restore_interrupts(restore_status);
             size_tx += 2*sizeof(float) + sizeof(uint8_t);
         }
         //printf("Checksum: 0x%02x\n", current_data.checksum);
