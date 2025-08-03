@@ -334,10 +334,12 @@ int main(){
         current_data.checksum = crc8f(0x00, sizeof(current_data.line), &(current_data.line[0]));
         
         // copies data into TX buffer
-        memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
-        memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
-        memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
-        size_tx += 2*sizeof(float) + sizeof(uint8_t);
+        if(size_tx < TX_BUFFER_MAX_SIZE){
+            memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
+            memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
+            memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
+            size_tx += 2*sizeof(float) + sizeof(uint8_t);
+        }
         //printf("Checksum: 0x%02x\n", current_data.checksum);
         //HEX_DUMP_LINE("TX buffer", &tx_buffer[0], size_tx);
     }
