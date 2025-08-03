@@ -10,6 +10,7 @@
 #include "hardware/watchdog.h"
 #include "hardware/irq.h"
 #include "hardware/adc.h"
+#include "hardware/sync.h"
 //#include "FreeRTOS.h"
 //#include "task.h" 
 //#include "semphr.h"
@@ -23,7 +24,7 @@
 #define LINE_INPUT1 0
 #define LINE_INPUT2 1
 #define RX_BUFFER_MAX_SIZE 256
-#define TX_BUFFER_MAX_SIZE 256
+#define TX_BUFFER_MAX_SIZE 9
 #define SS1 21
 #define SS2 23
 #define SS3 22
@@ -145,16 +146,21 @@ void i2c1_irq_handler(){
         }
     }
     if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
-        if(size_tx > 0){
+        if(size_tx == LINE_DATA_PACKET_SIZE){
             i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
             pointer_tx  = (pointer_tx + 1) % TX_BUFFER_MAX_SIZE; 
             size_tx --;
             i2c1->hw->clr_rd_req; // clear read request interrupt
         }else{
-            pointer_tx = 0;
             i2c1->hw->data_cmd = (uint32_t) 0xFF; // tx_empty
             i2c1->hw->clr_rd_req;
         }
+    }
+    if(intr_stat & I2C_IC_RAW_INTR_STAT_STOP_DET_BITS){
+        i2c1->hw->clr_stop_det;
+        pointer_tx = 0;
+        size_tx = 0;
+        memset(&tx_buffer, 0, LINE_DATA_PACKET_SIZE);
     }
     if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
         pointer_tx = 0;
@@ -225,6 +231,10 @@ int main(){
     stdio_init_all();
     memset(&rx_buffer[0], 0, RX_BUFFER_MAX_SIZE);
     memset(&tx_buffer[0], 0, TX_BUFFER_MAX_SIZE);
+    size_tx = 0;
+    size_rx = 0;
+    pointer_tx = 0;
+    pointer_rx = 0;
     // NEED THIS ORDER: Set slave mode, init i2c periph, then init GPIOs
     i2c_init(i2c1, 400 * 1000); 
     i2c_set_slave_mode(i2c1, true, I2C1_PERIPHERAL_ADDR);
@@ -234,7 +244,7 @@ int main(){
     gpio_pull_up(I2C_SDA);
     gpio_pull_up(I2C_SCL);
     
-    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS);
+    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS | I2C_IC_INTR_MASK_M_STOP_DET_BITS);
     irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
     irq_set_enabled(I2C1_IRQ, true);
     
@@ -330,14 +340,17 @@ int main(){
         /*-- END OF PROCESSING --*/
         // populate current_data
         current_data.line[0] = 0.0f; // calculated line direction
-        current_data.line[1] = 5.0f;  // calculated line distance
-        current_data.checksum = crc8f(0x00, sizeof(current_data.line), &(current_data.line[0]));
+        current_data.line[1] = 11.54f;  // calculated line distance
+        current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0]));
         
-        // copies data into TX buffer
-        if(size_tx < TX_BUFFER_MAX_SIZE){
+        // copies data into TX buffer if it is empty(can only fit one)
+        if(!size_tx){
+            // disable interrupts to prevent memcpy from being disrupted
+            save_and_disable_interrupts();
             memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
+            restore_interrupts();
             size_tx += 2*sizeof(float) + sizeof(uint8_t);
         }
         //printf("Checksum: 0x%02x\n", current_data.checksum);
