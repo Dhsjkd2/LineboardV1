@@ -149,18 +149,12 @@ void i2c1_irq_handler(){
         if(size_tx == LINE_DATA_PACKET_SIZE){
             i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
             pointer_tx  = (pointer_tx + 1) % TX_BUFFER_MAX_SIZE; 
-            size_tx --;
             i2c1->hw->clr_rd_req; // clear read request interrupt
         }else{
+            size_tx = 0;
             i2c1->hw->data_cmd = (uint32_t) 0xFF; // tx_empty
             i2c1->hw->clr_rd_req;
         }
-    }
-    if(intr_stat & I2C_IC_RAW_INTR_STAT_STOP_DET_BITS){
-        i2c1->hw->clr_stop_det;
-        pointer_tx = 0;
-        size_tx = 0;
-        memset(&tx_buffer, 0, LINE_DATA_PACKET_SIZE);
     }
     if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
         pointer_tx = 0;
@@ -244,7 +238,7 @@ int main(){
     gpio_pull_up(I2C_SDA);
     gpio_pull_up(I2C_SCL);
     
-    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS | I2C_IC_INTR_MASK_M_STOP_DET_BITS);
+    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS); // | I2C_IC_INTR_MASK_M_STOP_DET_BITS);
     irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
     irq_set_enabled(I2C1_IRQ, true);
     
@@ -295,7 +289,6 @@ int main(){
         //memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
         //size_tx += size_rx;
         //size_rx = 0;
-        sleep_ms(100);
         /*
         if(size_rx == CONFIG_PACKET_SIZE){
             // copy config settings only when all the bytes have been recieved
@@ -351,7 +344,7 @@ int main(){
             memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
             restore_interrupts(restore_status);
-            size_tx += 2*sizeof(float) + sizeof(uint8_t);
+            size_tx = 2*sizeof(float) + sizeof(uint8_t);
         }
         //printf("Checksum: 0x%02x\n", current_data.checksum);
         //HEX_DUMP_LINE("TX buffer", &tx_buffer[0], size_tx);
