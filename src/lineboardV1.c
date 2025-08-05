@@ -89,6 +89,7 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
     }                                                                       \
     printf("\n");                                                           \
 } while (0)
+#define SET_LEDS(COLOUR, CNT) do{for(int j = 0; j < CNT; j++){pio_sm_put_blocking(rgb_pio, sm, COLOUR << 8);}}while(0);
 
 /* -- CONSTANTS -- */
 static const float sense_pos[32] = {
@@ -273,9 +274,17 @@ int main(){
     uint sm = 0;
     uint offset_pio = pio_add_program(rgb_pio, &ws2812_program);
     ws2812_program_init(rgb_pio, sm, offset_pio, RGB_LED_PIN, LED_FREQ, false);
-    for(int i = 0; i < MAXIMUM_NUM_NEOPIXELS; i++){
+    for(int i = 0; i <= MAXIMUM_NUM_NEOPIXELS; i++){
         // by default, set them all to red
-        pio_sm_put_blocking(rgb_pio, sm, RED_DEFAULT << 8);
+        #ifdef FANCY_MODE
+            // has a fancy startup animation :3
+            SET_LEDS(RED_DEFAULT, i);
+            sleep_ms(75);
+        #else
+            if (i == MAXIMUM_NUM_NEOPIXELS) { // only run once when i == full count
+                SET_LEDS(RED_DEFAULT, MAXIMUM_NUM_NEOPIXELS);
+            }
+        #endif
     }
 
     watchdog_enable(1500, 1);
