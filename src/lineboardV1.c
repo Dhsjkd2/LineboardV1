@@ -2,7 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-//#include "ws2812.pio.h"
+#include "ws2812.pio.h"
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
 #include "pico/i2c_slave.h"
@@ -36,6 +36,9 @@
 #define BLINKY_PIN 0
 #define LED_FREQ 800000
 #define RGB_LED_PIN 18
+#define RED_DEFAULT 0x0000FF00
+#define GREEN_DEFAULT 0x00FF0000
+#define BLUE_DEFAULT 0x000000FF
 #define CONFIG_PACKET_SIZE 9
 #define LINE_DATA_PACKET_SIZE 9
 #define MAX_BLOBS_SIZE 32
@@ -238,7 +241,7 @@ int main(){
     gpio_pull_up(I2C_SDA);
     gpio_pull_up(I2C_SCL);
     
-    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS); // | I2C_IC_INTR_MASK_M_STOP_DET_BITS);
+    i2c1->hw->intr_mask = (I2C_IC_INTR_MASK_M_RD_REQ_BITS | I2C_IC_INTR_MASK_M_RX_FULL_BITS | I2C_IC_INTR_MASK_M_TX_ABRT_BITS); 
     irq_set_exclusive_handler(I2C1_IRQ, i2c1_irq_handler);
     irq_set_enabled(I2C1_IRQ, true);
     
@@ -266,16 +269,15 @@ int main(){
     gpio_set_dir(SS8, GPIO_OUT);
     
     // init RGB LEDs
-    /*
-    PIO pio = pio1;
+    PIO rgb_pio = pio0;
     uint sm = 0;
-    uint offset = pio_add_program(pio, &ws2812_program);
-    ws2812_program_init(pio, sm, offset, RGB_LED_PIN, LED_FREQ, false);
+    uint offset_pio = pio_add_program(rgb_pio, &ws2812_program);
+    ws2812_program_init(rgb_pio, sm, offset_pio, RGB_LED_PIN, LED_FREQ, false);
     for(int i = 0; i < MAXIMUM_NUM_NEOPIXELS; i++){
-        pio_sm_put_blocking(pio, sm, 0x00FF0000);
-        printf("Sending PIO data!");
+        // by default, set them all to red
+        pio_sm_put_blocking(rgb_pio, sm, RED_DEFAULT << 8);
     }
-    */
+
     watchdog_enable(1500, 1);
     config_settings_t current_config = {0}; // blank
     linedata_t current_data;
@@ -284,21 +286,22 @@ int main(){
 
     // BEFORE START, MUST CALIBRATE
     //calibrate_sensors();
+    
     for(;;){
         watchdog_update();
         //memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
         //size_tx += size_rx;
         //size_rx = 0;
-        /*
+        
         if(size_rx == CONFIG_PACKET_SIZE){
             // copy config settings only when all the bytes have been recieved
             memcpy(&current_config.color, &rx_buffer[0], 4);
             memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
         }else{
+            // erroneous data?
             memset(&rx_buffer, 0, RX_BUFFER_MAX_SIZE);
             size_rx = 0;
         }
-        */
         /* -- LOOP SETUP --*/
 
 
@@ -313,7 +316,6 @@ int main(){
             gpio_put(SS2, select_configs[i][1]);
             gpio_put(SS3, select_configs[i][2]);
             gpio_put(SS4, select_configs[i][3]);
-            // READ FUNCTION
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i);
         }
@@ -325,7 +327,6 @@ int main(){
             gpio_put(SS6, select_configs[i][1]);
             gpio_put(SS7, select_configs[i][2]);
             gpio_put(SS8, select_configs[i][3]);
-            // READ FUNC
             uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << i + 15);
         }
@@ -334,17 +335,18 @@ int main(){
         // populate current_data
         current_data.line[0] = 0.0f; // calculated line direction
         current_data.line[1] = 11.54f;  // calculated line distance
-        current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0]));
+        current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0])); // DON'T CHANGE THIS
         
         // copies data into TX buffer if it is empty(can only fit one)
         if(!size_tx){
-            // disable interrupts to prevent memcpy from being disrupted
+            // cli();
             uint32_t restore_status = save_and_disable_interrupts();
             memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
             restore_interrupts(restore_status);
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
+            // sei();
         }
         //printf("Checksum: 0x%02x\n", current_data.checksum);
         //HEX_DUMP_LINE("TX buffer", &tx_buffer[0], size_tx);

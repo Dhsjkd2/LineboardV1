@@ -34,9 +34,6 @@ project(lineboardV1 C CXX ASM)
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
-# PIO stuff
-#pico_generate_pio_header(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/src/ws2812.pio OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
-
 # Add executable. Default name is the project name, version 0.1
 add_executable(lineboardV1 
     src/lineboardV1.c 
@@ -45,8 +42,13 @@ add_executable(lineboardV1
     #lib/nanopb/pb_encode.c
     #lib/nanopb/pb_decode.c
     #lib/nanopb/pb_common.c
-    #src/ws2812.pio
+    src/ws2812.pio
 )
+
+# PIO stuff
+set(PIO_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/ws2812.pio)
+set_source_files_properties(${PIO_SRC} PROPERTIES PIO_OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
+pico_generate_pio_header(${PROJECT_NAME} ${PIO_SRC})
 
 target_compile_options(lineboardV1 PRIVATE -O0 -g)
 
@@ -84,7 +86,7 @@ target_link_libraries(${PROJECT_NAME}
         hardware_watchdog
         hardware_adc
         hardware_irq
-        #hardware_pio
+        hardware_pio
         hardware_clocks
         hardware_sync
 )
