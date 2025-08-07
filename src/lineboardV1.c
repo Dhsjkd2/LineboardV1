@@ -100,7 +100,17 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 #define SET_LEDS(COLOUR, CNT) do{for(int j = 0; j < CNT; j++){pio_sm_put_blocking(rgb_pio, sm, COLOUR << 8);}}while(0);
 
 /* -- CONSTANTS -- */
-static const float sense_pos[32] = {
+static const float sensor_lookup[32][2] = {
+    {1.000000f, 0.000000f}, {0.980785f, 0.195090f}, {0.923880f, 0.382683f}, {0.831470f, 0.555570f},
+    {0.707107f, 0.707107f}, {0.555570f, 0.831470f}, {0.382683f, 0.923880f}, {0.195090f, 0.980785f},
+    {0.000000f, 1.000000f}, {-0.195090f, 0.980785f}, {-0.382683f, 0.923880f}, {-0.555570f, 0.831470f},
+    {-0.707107f, 0.707107f}, {-0.831470f, 0.555570f}, {-0.923880f, 0.382683f}, {-0.980785f, 0.195090f},
+    {-1.000000f, 0.000000f}, {-0.980785f, -0.195090f}, {-0.923880f, -0.382683f}, {-0.831470f, -0.555570f},
+    {-0.707107f, -0.707107f}, {-0.555570f, -0.831470f}, {-0.382683f, -0.923880f}, {-0.195090f, -0.980785f},
+    {-0.000000f, -1.000000f}, {0.195090f, -0.980785f}, {0.382683f, -0.923880f}, {0.555570f, -0.831470f},
+    {0.707107f, -0.707107f}, {0.831470f, -0.555570f}, {0.923880f, -0.382683f}, {0.980785f, -0.195090f}
+};
+static const float sense_pos[] = {
     0.00f,   11.25f, 22.50f, 33.75f, 45.00f, 56.25f, 67.50f, 78.75f,
     90.00f, 101.25f,112.50f,123.75f,135.00f,146.25f,157.50f,168.75f,
     180.00f,191.25f,202.50f,213.75f,225.00f,236.25f,247.50f,258.75f,
@@ -187,7 +197,8 @@ void calibrate_sensors(){
 
 }
 
-bool calculate_blobs(uint32_t datastream, blob_t* blobs, int* cnt){
+/*
+bool calculate_blobs(uint32_t datastream, blob_t* blobs, int* cnt, bool filter){
     if(datastream == 0){
         *cnt = 0;
         return false;
@@ -196,56 +207,61 @@ bool calculate_blobs(uint32_t datastream, blob_t* blobs, int* cnt){
         *cnt = 0;
         return false;
     }
-
     uint8_t offset = 0;
-    int blob_cnt = 0;
-    bool on_blob = false;
-    uint8_t start = 0;
-    float sum_angles = 0.0f;
-    int angles_cnt = 0;
-
-    // Pass 1: determine the offset
     for(uint8_t i = 0; i < NUMS_SENSORS; i++){
-        bool active = (datastream >> i) & 1;
-        if(!active){
+        if(!((datastream >> i) & 1)){
             offset = i;
             break;
         }
     }
-
-    // Pass 2: determine the blobs
+    int blob_cnt = 0;
+    bool on_blob = false;
+    uint8_t start_idx = 0;
+    float sum_angle = 0.0f;
+    int angle_count = 0;
     for(uint8_t i = 0; i < NUMS_SENSORS; i++){
-        // Apply the offset
-        uint8_t true_index = i + offset;
-        if (true_index > NUMS_SENSORS) true_index -= 32;
-        bool active = (datastream >> i) & true_index;
-        if(active){
+        uint8_t true_index = offset + i;
+        if (true_index >= 32) true_index -= 32;
+        bool active = (datastream >> true_index) & 1;
+        if(!on_blob && active){
+            // if currently not on a blob, but current sensor is detected
+            // found start
             on_blob = true;
-            sum_angles += sense_pos[true_index];
-            angles_cnt ++;
-            blobs[blob_cnt].start = true_index;
             blob_cnt ++;
+            blobs[blob_cnt - 1].start = true_index;
+            sum_angle += sense_pos[true_index];
+            angle_count++;
         }
         if(!active && on_blob){
+            // if was on a blob, blob ended 1 ago
+            // found end
             on_blob = false;
-            blobs[blob_cnt].end = true_index;
-            blobs[blob_cnt].angle = sum_angles / angles_cnt;
-            sum_angles = 0;
-            angles_cnt = 0;
+            uint8_t end_idx = true_index - 1;
+            int blob_len = (end_idx >= start_idx)
+                ? end_idx - start_idx + 1
+                : (NUMS_SENSORS - start_idx) + (end_idx + 1);
+            if (!filter || blob_len >= 2) {
+                blobs[blob_cnt].start = start_idx;
+                blobs[blob_cnt].end = end_idx;
+                blobs[blob_cnt].angle = sum_angle / angle_count;
+                blob_cnt++;
+            }
+
+            sum_angle = 0;
+            angle_count = 0;
         }
     }
-
     *cnt = blob_cnt;
     return blob_cnt > 0;
 }
 
 
-bool calculate_line(uint32_t datastream, linedata_t* output){
+bool calculate_line(uint32_t datastream, linedata_t* output, bool filter){
     // returns true if the line is detected
     blob_t blobs[MAX_BLOBS_SIZE];
     int found_blobs = 0;
 
-    if(!calculate_blobs(datastream, &blobs[0], &found_blobs)){
+    if(!calculate_blobs(datastream, &blobs[0], &found_blobs, filter)){
         return false;
     }
 
@@ -291,8 +307,35 @@ bool calculate_line(uint32_t datastream, linedata_t* output){
 
     return true;
 }
+*/
 
+bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
+    (void)filter; // unused for now
 
+    float sum_x = 0.0f;
+    float sum_y = 0.0f;
+
+    for (int i = 0; i < 32; ++i) {
+        if (datastream & (1 << i)) {
+            sum_x += sensor_lookup[i][0];
+            sum_y += sensor_lookup[i][1];
+        }
+    }
+    float angle_deg = atan2f(sum_y, sum_x) * (180.0f / (float)M_PI);
+
+    if (sum_x == 0.0f && sum_y == 0.0f) {
+        return false;
+    } else {
+        if (angle_deg < 0.0f) angle_deg += 360.0f;
+        output->line[0] = angle_deg;                  
+        output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y);
+    }
+
+    // Calculate CRC8 over the float values (could be customized)
+    output->checksum = crc8f(0x00,sizeof(output->line), (uint8_t*) &output->line[0]);
+
+    return true;
+}
 
 
 /* -- MAIN FUNCTION -- */
@@ -343,7 +386,7 @@ int main(){
     // init RGB LEDs
     config_settings_t current_config = {
         .colour = RED_DEFAULT << 8,
-        .line_threshold = 0.11f,
+        .line_threshold = 0.12f,
     };
     PIO rgb_pio = pio0;
     uint sm = 0;
@@ -402,12 +445,10 @@ int main(){
             gpio_put(SS2, select_configs[i][1]);
             gpio_put(SS3, select_configs[i][2]);
             gpio_put(SS4, select_configs[i][3]);
-            
-            sleep_us(1);
             value1 = (adc_read() * conversion_factor);
             //printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
             uint8_t detected = (value1 >= current_config.line_threshold) ? 1 : 0;
-            data_stream |= ((uint32_t) 0x00 << i);
+            data_stream |= ((uint32_t) detected << i);
         }
         
         // mux 2L SS5 - SS8
@@ -417,15 +458,17 @@ int main(){
             gpio_put(SS6, select_configs[i][1]);
             gpio_put(SS7, select_configs[i][2]);
             gpio_put(SS8, select_configs[i][3]);
-            sleep_us(1);
             value2 = adc_read() * conversion_factor;
             //printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
             uint8_t detected = (value2 >= current_config.line_threshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << (i + 15));
         }
-        if(!calculate_line(data_stream, &current_data)){
-            current_data.line[0] = 0.0f;
-            current_data.line[1] = 0.0f;
+        fwrite(&data_stream, sizeof(uint32_t), 1, stdout);
+        //printf("0x%08X\n", data_stream);
+        if(!calculate_line(data_stream, &current_data, true)){
+            // so we can differentiate between line in front and no line
+            current_data.line[0] = (float) 0xffffffff;
+            current_data.line[1] = (float) 0xffffffff;
             current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0]));
         }
         
