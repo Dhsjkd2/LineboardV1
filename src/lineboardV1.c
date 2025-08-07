@@ -19,10 +19,11 @@
 /* -- DEFINES -- */
 #define I2C1_PERIPHERAL_ADDR 0x30
 #define MAXIMUM_NUM_NEOPIXELS 32
+#define NUMS_SENSORS MAXIMUM_NUM_NEOPIXELS
 #define I2C_SDA 14
 #define I2C_SCL 15
-#define LINE_INPUT1 0
-#define LINE_INPUT2 1
+#define LINE_INPUT1 26
+#define LINE_INPUT2 27
 #define RX_BUFFER_MAX_SIZE 256
 #define TX_BUFFER_MAX_SIZE 9
 #define SS1 21
@@ -41,7 +42,8 @@
 #define BLUE_DEFAULT 0x000000FF
 #define CONFIG_PACKET_SIZE 9
 #define LINE_DATA_PACKET_SIZE 9
-#define MAX_BLOBS_SIZE 32
+#define MAX_BLOBS_SIZE 16 // alternating detection I.E. 01010101...
+#define DIAMETER_MAX_CM 11
 
 /* -- DATA BUFFERS -- */
 volatile uint8_t tx_buffer[TX_BUFFER_MAX_SIZE]; // TX buffer
@@ -53,7 +55,7 @@ volatile uint8_t size_rx = 0;
 
 /* -- TYPEDEFS -- */
 typedef struct {
-    uint8_t color[4];
+    uint32_t colour;
     float line_threshold;
 }config_settings_t;
 
@@ -61,6 +63,12 @@ typedef struct{
     float line[2]; // {line_dir, line_dist};
     uint8_t checksum; // CRC8
 }linedata_t;
+
+typedef struct {
+    uint8_t start;
+    uint8_t end;
+    float angle;
+}blob_t;
 
 /* -- FREERTOS SHIT --  */
 /*
@@ -93,12 +101,10 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 
 /* -- CONSTANTS -- */
 static const float sense_pos[32] = {
-    11.25f, 22.5f, 33.75f, 45.0f, 56.25f, 67.5f,
-    78.75f, 90.0f, 101.25f, 112.5f, 123.75f, 135.0f, 
-    146.25f, 157.5f, 168.75f, 180.0f, 191.25f, 202.5f,
-    213.75f, 225.0f, 236.25f, 247.5f, 258.75f, 270.0f,
-    281.25f, 292.5f, 303.75f, 315.0f, 326.25f, 337.5f,
-    348.75f, 360.0f
+    0.00f,   11.25f, 22.50f, 33.75f, 45.00f, 56.25f, 67.50f, 78.75f,
+    90.00f, 101.25f,112.50f,123.75f,135.00f,146.25f,157.50f,168.75f,
+    180.00f,191.25f,202.50f,213.75f,225.00f,236.25f,247.50f,258.75f,
+    270.00f,281.25f,292.50f,303.75f,315.00f,326.25f,337.50f,348.75f
 };
 static const uint8_t CRC_Table[] = {
     0x00,0x97,0xB9,0x2E,0xE5,0x72,0x5C,0xCB,
@@ -165,51 +171,6 @@ void i2c1_irq_handler(){
         i2c1->hw->clr_tx_abrt;
     }
 }
-/*
-void calibrate_sensors(){
-
-}
-
-bool calculate_blobs(uint32_t datastream){
-    int num_sens_on_line = 0;
-    int cnt = 0; // essentially the num blobs found
-    bool lf_start = true;
-    uint32_t starts[MAX_BLOBS_SIZE];
-    uint32_t ends[MAX_BLOBS_SIZE];
-    for(uint32_t i = 0; i < 32; i++){
-        if(datastream & (1 << i)){
-            num_sens_on_line++;
-        }
-    }
-    if(num_sens_on_line = 0){
-        return false;
-    }
-    for(uint32_t i = 0; i < 32; i++){
-        if(lf_start){
-            if(datastream & (1 << i)){
-                starts[cnt] = i;
-                lf_start = false;
-                cnt ++;
-            }
-        }else{
-            if(!(datastream & (1 << i))){
-                lf_start = true;
-                ends[cnt - 1] = i - 1;
-            }
-        }
-    }
-    // INSERT CODE HERE:
-    // Only take the furthest two blobs
-
-    return true;
-}
-
-void calculate_line(uint32_t datastream, linedata_t* line_data){
-    if(calculate_blobs(datastream)){
-
-    }
-}
-*/
 
 uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
     // the 'f' on the end doesn't mean float, it means FAST
@@ -221,6 +182,117 @@ uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
     }
     return crc;
 }
+
+void calibrate_sensors(){
+
+}
+
+bool calculate_blobs(uint32_t datastream, blob_t* blobs, int* cnt){
+    if(datastream == 0){
+        *cnt = 0;
+        return false;
+    }else if(datastream == 0xFFFFFFFF){
+        // all sensors active, but impossible
+        *cnt = 0;
+        return false;
+    }
+
+    uint8_t offset = 0;
+    int blob_cnt = 0;
+    bool on_blob = false;
+    uint8_t start = 0;
+    float sum_angles = 0.0f;
+    int angles_cnt = 0;
+
+    // Pass 1: determine the offset
+    for(uint8_t i = 0; i < NUMS_SENSORS; i++){
+        bool active = (datastream >> i) & 1;
+        if(!active){
+            offset = i;
+            break;
+        }
+    }
+
+    // Pass 2: determine the blobs
+    for(uint8_t i = 0; i < NUMS_SENSORS; i++){
+        // Apply the offset
+        uint8_t true_index = i + offset;
+        if (true_index > NUMS_SENSORS) true_index -= 32;
+        bool active = (datastream >> i) & true_index;
+        if(active){
+            on_blob = true;
+            sum_angles += sense_pos[true_index];
+            angles_cnt ++;
+            blobs[blob_cnt].start = true_index;
+            blob_cnt ++;
+        }
+        if(!active && on_blob){
+            on_blob = false;
+            blobs[blob_cnt].end = true_index;
+            blobs[blob_cnt].angle = sum_angles / angles_cnt;
+            sum_angles = 0;
+            angles_cnt = 0;
+        }
+    }
+
+    *cnt = blob_cnt;
+    return blob_cnt > 0;
+}
+
+
+bool calculate_line(uint32_t datastream, linedata_t* output){
+    // returns true if the line is detected
+    blob_t blobs[MAX_BLOBS_SIZE];
+    int found_blobs = 0;
+
+    if(!calculate_blobs(datastream, &blobs[0], &found_blobs)){
+        return false;
+    }
+
+    float direction = 0.0f;
+    float distance = 0.0f;
+
+    if(found_blobs == 1){
+        // means the line only contacts ring once, must be max distance
+        direction = blobs[0].angle;
+        distance = DIAMETER_MAX_CM;
+    }else{
+        float max_separation = -1.0f;
+        float outer_angle_a = 0.0f;
+        float outer_angle_b = 0.0f;
+        for(int i = 0; i < found_blobs; i++){
+            for(int j = 0; j < found_blobs; j++){
+                float angle_a = blobs[i].angle;
+                float angle_b = blobs[j].angle;
+
+                float diff = fabsf(angle_a - angle_b);
+                if(diff > 180.0f) diff = 360.0f - diff;
+
+                if(diff > max_separation){
+                    max_separation = diff;
+                    outer_angle_a = angle_a;
+                    outer_angle_b = angle_b;
+                }
+            }
+        }
+        float delta = fmodf(outer_angle_a - outer_angle_b + 360.0f, 360.0f);
+        direction = fmodf(outer_angle_a + delta / 2.0f, 360.0f);
+
+        float angle_between = max_separation * (float)M_PI / 180.0f;
+        distance = DIAMETER_MAX_CM * sinf(angle_between / 2.0f);
+    }
+    // apply offset
+    direction = fmodf(direction + 90.0f, 360.0f);
+    if (direction < 0.0f) direction += 360.0f;
+    // prepare output
+    output->line[0] = direction;
+    output->line[1] = distance;
+    output->checksum = crc8f(0x00, 2 * sizeof(float), &(output->line[0]));
+
+    return true;
+}
+
+
 
 
 /* -- MAIN FUNCTION -- */
@@ -250,7 +322,6 @@ int main(){
     adc_gpio_init(LINE_INPUT1);
     adc_gpio_init(LINE_INPUT2);
     const float conversion_factor = 3.3f / (1 << 12); // For 3.3V vref, this will convert the ADC output to the voltage
-    float linethreshold = 0;
     
     gpio_init(SS1);
     gpio_set_dir(SS1, GPIO_OUT);
@@ -270,6 +341,10 @@ int main(){
     gpio_set_dir(SS8, GPIO_OUT);
     
     // init RGB LEDs
+    config_settings_t current_config = {
+        .colour = RED_DEFAULT << 8,
+        .line_threshold = 0.11f,
+    };
     PIO rgb_pio = pio0;
     uint sm = 0;
     uint offset_pio = pio_add_program(rgb_pio, &ws2812_program);
@@ -279,32 +354,34 @@ int main(){
         #ifdef FANCY_MODE
             // has a fancy startup animation :3
             SET_LEDS(RED_DEFAULT, i);
-            sleep_ms(75);
+            sleep_ms(50);
         #else
-            if (i == MAXIMUM_NUM_NEOPIXELS) { // only run once when i == full count
-                SET_LEDS(RED_DEFAULT, MAXIMUM_NUM_NEOPIXELS);
+            // more sensible - starts them up at the same time
+            if (i == MAXIMUM_NUM_NEOPIXELS) {
+                SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
             }
         #endif
     }
 
-    watchdog_enable(1500, 1);
-    config_settings_t current_config = {0}; // blank
-    linedata_t current_data;
+    
     uint8_t checksum = 0;
     uint32_t data_stream = 0;
-
+    linedata_t current_data;
+    float value1 = 0.0f;
+    float value2 = 0.0f;
     // BEFORE START, MUST CALIBRATE
     //calibrate_sensors();
-    
+
+    watchdog_enable(1500, 1);
     for(;;){
         watchdog_update();
         //memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
         //size_tx += size_rx;
         //size_rx = 0;
-        
+        data_stream = 0;
         if(size_rx == CONFIG_PACKET_SIZE){
             // copy config settings only when all the bytes have been recieved
-            memcpy(&current_config.color, &rx_buffer[0], 4);
+            memcpy(&current_config.colour, &rx_buffer[0], 4);
             memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
         }else{
             // erroneous data?
@@ -325,8 +402,12 @@ int main(){
             gpio_put(SS2, select_configs[i][1]);
             gpio_put(SS3, select_configs[i][2]);
             gpio_put(SS4, select_configs[i][3]);
-            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
-            data_stream |= ((uint32_t)detected << i);
+            
+            sleep_us(1);
+            value1 = (adc_read() * conversion_factor);
+            //printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
+            uint8_t detected = (value1 >= current_config.line_threshold) ? 1 : 0;
+            data_stream |= ((uint32_t) 0x00 << i);
         }
         
         // mux 2L SS5 - SS8
@@ -336,15 +417,17 @@ int main(){
             gpio_put(SS6, select_configs[i][1]);
             gpio_put(SS7, select_configs[i][2]);
             gpio_put(SS8, select_configs[i][3]);
-            uint8_t detected = ((adc_read() * conversion_factor) > linethreshold) ? 1 : 0;
-            data_stream |= ((uint32_t)detected << i + 15);
+            sleep_us(1);
+            value2 = adc_read() * conversion_factor;
+            //printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
+            uint8_t detected = (value2 >= current_config.line_threshold) ? 1 : 0;
+            data_stream |= ((uint32_t)detected << (i + 15));
         }
-        
-        /*-- END OF PROCESSING --*/
-        // populate current_data
-        current_data.line[0] = 0.0f; // calculated line direction
-        current_data.line[1] = 11.54f;  // calculated line distance
-        current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0])); // DON'T CHANGE THIS
+        if(!calculate_line(data_stream, &current_data)){
+            current_data.line[0] = 0.0f;
+            current_data.line[1] = 0.0f;
+            current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0]));
+        }
         
         // copies data into TX buffer if it is empty(can only fit one)
         if(!size_tx){
@@ -357,7 +440,7 @@ int main(){
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
             // sei();
         }
-        //printf("Checksum: 0x%02x\n", current_data.checksum);
+        printf("Line direction: %.2f degrees\n", current_data.line[0]);
         //HEX_DUMP_LINE("TX buffer", &tx_buffer[0], size_tx);
     }
     return 0;
