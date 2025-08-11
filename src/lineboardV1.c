@@ -427,15 +427,17 @@ int main(){
         if(size_rx == CONFIG_PACKET_SIZE){
             if(rx_buffer[CONFIG_PACKET_SIZE - 1] == crc8f(0x00, CONFIG_PACKET_SIZE - 1, &rx_buffer[0])){
                 // copy config settings only when all the bytes have been recieved
-                uint32_t new_threshold = (rx_buffer[4] << 24 | rx_buffer[5] << 16 | rx_buffer[6] << 8 | rx_buffer[7]);
-                if(new_threshold != 0xFFFFFFFF){
-                    memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
+                float new_threshold = (float) (rx_buffer[4] << 24 | rx_buffer[5] << 16 | rx_buffer[6] << 8 | rx_buffer[7]); // cannot be uint32_t because need to be signed to preserve meaning
+                if(new_threshold != -1.0f){
+                    memcpy(&current_config.line_threshold, &rx_buffer[4], sizeof(float));
+                    LOG("Recieved new threshold!\n");
                 }
                 uint32_t new_colour = (rx_buffer[0] << 24 | rx_buffer[1] << 16 | rx_buffer[2] << 8 | rx_buffer[3]); 
-                if(!(new_colour == 0xFFFFFFFF)){
+                if(new_colour != 0xFFFFFFFF){
                     // some fields are optional
                     memcpy(&current_config.colour, &rx_buffer[0], 4);
                     colour_changed = true;
+                    LOG("Recieved new colour!\n")
                 }
             }
             memset(&rx_buffer, 0, RX_BUFFER_MAX_SIZE); // clear rx buffer after this
