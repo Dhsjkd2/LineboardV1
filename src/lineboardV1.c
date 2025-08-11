@@ -427,7 +427,8 @@ int main(){
         if(size_rx == CONFIG_PACKET_SIZE){
             if(rx_buffer[CONFIG_PACKET_SIZE - 1] == crc8f(0x00, CONFIG_PACKET_SIZE - 1, &rx_buffer[0])){
                 // copy config settings only when all the bytes have been recieved
-                float new_threshold = (float) (rx_buffer[4] << 24 | rx_buffer[5] << 16 | rx_buffer[6] << 8 | rx_buffer[7]); // cannot be uint32_t because need to be signed to preserve meaning
+                float new_threshold = 0.0f; // cannot typecast
+                memcpy(&new_threshold, &rx_buffer[4], sizeof(float));
                 if(new_threshold != -1.0f){
                     memcpy(&current_config.line_threshold, &rx_buffer[4], sizeof(float));
                     LOG("Recieved new threshold!\n");
