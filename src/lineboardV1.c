@@ -24,7 +24,7 @@
 #define I2C_SCL 15
 #define LINE_INPUT1 26
 #define LINE_INPUT2 27
-#define RX_BUFFER_MAX_SIZE 256
+#define RX_BUFFER_MAX_SIZE 9
 #define TX_BUFFER_MAX_SIZE 9
 #define SS1 21
 #define SS2 23
@@ -55,7 +55,7 @@ volatile uint8_t size_rx = 0;
 
 /* -- TYPEDEFS -- */
 typedef struct {
-    uint32_t colour;
+    uint32_t colour; // GRB
     float line_threshold;
 }config_settings_t;
 
@@ -160,6 +160,10 @@ void i2c1_irq_handler(){
     if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
         while(i2c1->hw->status & I2C_IC_STATUS_RFNE_BITS){
             uint32_t value = i2c1->hw->data_cmd; // Read to clear
+            if(size_rx == RX_BUFFER_MAX_SIZE){
+                size_rx = 0;
+                pointer_rx = 0;
+            }
             rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
             pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE;
             size_rx++;
@@ -386,7 +390,7 @@ int main(){
     // init RGB LEDs
     config_settings_t current_config = {
         .colour = RED_DEFAULT << 8,
-        .line_threshold = 0.12f,
+        .line_threshold = 0.13f,
     };
     PIO rgb_pio = pio0;
     uint sm = 0;
@@ -398,13 +402,9 @@ int main(){
             // has a fancy startup animation :3
             SET_LEDS(RED_DEFAULT, i);
             sleep_ms(50);
-        #else
-            // more sensible - starts them up at the same time
-            if (i == MAXIMUM_NUM_NEOPIXELS) {
-                SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
-            }
         #endif
     }
+    SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
 
     
     uint8_t checksum = 0;
@@ -412,23 +412,34 @@ int main(){
     linedata_t current_data;
     float value1 = 0.0f;
     float value2 = 0.0f;
+    bool colour_changed = false;
     // BEFORE START, MUST CALIBRATE
     //calibrate_sensors();
 
     watchdog_enable(1500, 1);
     for(;;){
         watchdog_update();
-        //memcpy(&tx_buffer[pointer_tx], &rx_buffer[0], size_rx);
-        //size_tx += size_rx;
-        //size_rx = 0;
+        if(colour_changed){
+            SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
+            colour_changed = false;
+        }
         data_stream = 0;
         if(size_rx == CONFIG_PACKET_SIZE){
-            // copy config settings only when all the bytes have been recieved
-            memcpy(&current_config.colour, &rx_buffer[0], 4);
-            memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
-        }else{
-            // erroneous data?
-            memset(&rx_buffer, 0, RX_BUFFER_MAX_SIZE);
+            if(rx_buffer[CONFIG_PACKET_SIZE - 1] == crc8f(0x00, CONFIG_PACKET_SIZE - 1, &rx_buffer[0])){
+                // copy config settings only when all the bytes have been recieved
+                uint32_t new_threshold = (rx_buffer[4] << 24 | rx_buffer[5] << 16 | rx_buffer[6] << 8 | rx_buffer[7]);
+                if(new_threshold != 0xFFFFFFFF){
+                    memcpy(&current_config.line_threshold, &rx_buffer[4], 4);
+                }
+                uint32_t new_colour = (rx_buffer[0] << 24 | rx_buffer[1] << 16 | rx_buffer[2] << 8 | rx_buffer[3]); 
+                if(!(new_colour == 0xFFFFFFFF)){
+                    // some fields are optional
+                    memcpy(&current_config.colour, &rx_buffer[0], 4);
+                    colour_changed = true;
+                }
+            }
+            memset(&rx_buffer, 0, RX_BUFFER_MAX_SIZE); // clear rx buffer after this
+            pointer_rx = 0;
             size_rx = 0;
         }
         /* -- LOOP SETUP --*/
@@ -463,12 +474,12 @@ int main(){
             uint8_t detected = (value2 >= current_config.line_threshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << (i + 15));
         }
-        fwrite(&data_stream, sizeof(uint32_t), 1, stdout);
+        //fwrite(&data_stream, sizeof(uint32_t), 1, stdout);
         //printf("0x%08X\n", data_stream);
         if(!calculate_line(data_stream, &current_data, true)){
             // so we can differentiate between line in front and no line
-            current_data.line[0] = (float) 0xffffffff;
-            current_data.line[1] = (float) 0xffffffff;
+            current_data.line[0] = -1.0f;
+            current_data.line[1] = -1.0f;
             current_data.checksum = crc8f(0x00, 2 * sizeof(float), &(current_data.line[0]));
         }
         
@@ -483,8 +494,8 @@ int main(){
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
             // sei();
         }
-        printf("Line direction: %.2f degrees\n", current_data.line[0]);
-        //HEX_DUMP_LINE("TX buffer", &tx_buffer[0], size_tx);
+        //printf("Line direction: %.2f degrees\n", current_data.line[0]);
+        
     }
     return 0;
 }
