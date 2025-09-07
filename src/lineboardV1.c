@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
+#include <inttypes.h>
 #include <string.h>
 #include "ws2812.pio.h"
 #include "pico/stdlib.h"
@@ -86,6 +87,8 @@ SemaphoreHandle_t rx_buffer_sem = NULL;
 /* -- MACROS -- */
 
 #define LOG(X) do{if(stdio_usb_connected()){printf(X);}}while(0);
+#define CLI uint32_t restore_status = save_and_disable_interrupts();
+#define SEI restore_interrupts(restore_status);
 #define HEX_DUMP_LINE(label, buffer, len) do {                              \
     printf("%s (%zu): ", label, (size_t)(len));                             \
     for (size_t _i = 0; _i < (size_t)(len); _i++)                           \
@@ -314,7 +317,27 @@ bool calculate_line(uint32_t datastream, linedata_t* output, bool filter){
 */
 
 bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
-    (void)filter; // unused for now
+    //(void)filter;
+    if(filter){
+        uint32_t initial = datastream;
+        uint8_t start_index = 0;
+        for (int i = 0; i < 32; i++) {
+            if (!(datastream & (1u << i))) { start_index = i; break; }
+        }
+
+        for (int i = 0; i < 32; i++) {
+            uint8_t idx  = (uint8_t)((i + start_index) & 31);
+            uint8_t prev = (uint8_t)((idx + 31) & 31);
+            uint8_t next = (uint8_t)((idx + 1)  & 31);
+            if (datastream & (1u << idx)) {
+                if (!((datastream & (1u << prev)) || (datastream & (1u << next)))) {
+                    datastream &= ~(1u << idx);
+                }
+            }
+        }
+        uint32_t post = datastream;
+        printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
+    }
 
     float sum_x = 0.0f;
     float sum_y = 0.0f;
@@ -390,7 +413,7 @@ int main(){
     // init RGB LEDs
     config_settings_t current_config = {
         .colour = RED_DEFAULT << 8,
-        .line_threshold = 0.13f,
+        .line_threshold = 0.14f,
     };
     PIO rgb_pio = pio0;
     uint sm = 0;
@@ -459,8 +482,9 @@ int main(){
             gpio_put(SS2, select_configs[i][1]);
             gpio_put(SS3, select_configs[i][2]);
             gpio_put(SS4, select_configs[i][3]);
+            sleep_us(1);
             value1 = (adc_read() * conversion_factor);
-            //printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
+            printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
             uint8_t detected = (value1 >= current_config.line_threshold) ? 1 : 0;
             data_stream |= ((uint32_t) detected << i);
         }
@@ -472,10 +496,11 @@ int main(){
             gpio_put(SS6, select_configs[i][1]);
             gpio_put(SS7, select_configs[i][2]);
             gpio_put(SS8, select_configs[i][3]);
+            sleep_us(1);
             value2 = adc_read() * conversion_factor;
-            //printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
+            printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
             uint8_t detected = (value2 >= current_config.line_threshold) ? 1 : 0;
-            data_stream |= ((uint32_t)detected << (i + 15));
+            data_stream |= ((uint32_t)detected << (i + 16));
         }
         //fwrite(&data_stream, sizeof(uint32_t), 1, stdout);
         //printf("0x%08X\n", data_stream);
@@ -488,17 +513,14 @@ int main(){
         
         // copies data into TX buffer if it is empty(can only fit one)
         if(!size_tx){
-            // cli();
-            uint32_t restore_status = save_and_disable_interrupts();
+            CLI
             memcpy(&tx_buffer[pointer_tx + 0], &current_data.line[0], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 4], &current_data.line[1], sizeof(float));
             memcpy(&tx_buffer[pointer_tx + 8], &current_data.checksum, sizeof(uint8_t));
-            restore_interrupts(restore_status);
+            SEI
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
-            // sei();
         }
         //printf("Line direction: %.2f degrees\n", current_data.line[0]);
-        
     }
     return 0;
 }
