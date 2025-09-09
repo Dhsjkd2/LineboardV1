@@ -142,105 +142,12 @@ static const uint8_t CRC_Table[] = {
     0xAA,0x3D,0x13,0x84,0x4F,0xD8,0xF6,0x61,
     0xF7,0x60,0x4E,0xD9,0x12,0x85,0xAB,0x3C
 };
+/* -- FUNCTION DECLARATIONS -- */
 
-
-/* -- FUNCTION DEFINITIONS -- */
-
-void i2c1_irq_handler(){
-    uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
-
-    if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
-        while(i2c1->hw->status & I2C_IC_STATUS_RFNE_BITS){
-            uint32_t value = i2c1->hw->data_cmd; // Read to clear
-            if(size_rx == RX_BUFFER_MAX_SIZE){
-                size_rx = 0;
-                pointer_rx = 0;
-            }
-            rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
-            pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE;
-            size_rx++;
-        }
-    }
-    if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
-        if(size_tx == LINE_DATA_PACKET_SIZE){
-            i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
-            pointer_tx  = (pointer_tx + 1) % TX_BUFFER_MAX_SIZE; 
-            i2c1->hw->clr_rd_req; // clear read request interrupt
-        }else{
-            size_tx = 0;
-            i2c1->hw->data_cmd = (uint32_t) 0xFF; // tx_empty
-            i2c1->hw->clr_rd_req;
-        }
-    }
-    if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
-        pointer_tx = 0;
-        i2c1->hw->clr_tx_abrt;
-    }
-}
-
-uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
-    // the 'f' on the end doesn't mean float, it means FAST
-    // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
-    uint8_t* pData = (uint8_t*) pBuffer;
-    while(size--){
-        crc = crc ^ *pData++;
-        crc = CRC_Table[crc & 0xFF];
-    }
-    return crc;
-}
-
-void calibrate_sensors(){
-    // To-do
-}
-
-bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
-    //(void)filter;
-    if(filter){
-        uint32_t initial = datastream;
-        uint8_t start_index = 0;
-        for (int i = 0; i < 32; i++) {
-            if (!(datastream & (1u << i))) { start_index = i; break; }
-        }
-
-        for (int i = 0; i < 32; i++) {
-            uint8_t idx  = (uint8_t)((i + start_index) & 31);
-            uint8_t prev = (uint8_t)((idx + 31) & 31);
-            uint8_t next = (uint8_t)((idx + 1)  & 31);
-            if (datastream & (1u << idx)) {
-                if (!((datastream & (1u << prev)) || (datastream & (1u << next)))) {
-                    datastream &= ~(1u << idx);
-                }
-            }
-        }
-        uint32_t post = datastream;
-        printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
-    }
-
-    float sum_x = 0.0f;
-    float sum_y = 0.0f;
-
-    for (int i = 0; i < 32; ++i) {
-        if (datastream & (1 << i)) {
-            sum_x += sensor_lookup[i][0];
-            sum_y += sensor_lookup[i][1];
-        }
-    }
-    float angle_deg = atan2f(sum_y, sum_x) * (180.0f / (float)M_PI);
-
-    if (sum_x == 0.0f && sum_y == 0.0f) {
-        return false;
-    } else {
-        if (angle_deg < 0.0f) angle_deg += 360.0f;
-        output->line[0] = angle_deg;                  
-        output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y);
-    }
-
-    // Calculate CRC8 over the float values (could be customized)
-    output->checksum = crc8f(0x00,sizeof(output->line), (uint8_t*) &output->line[0]);
-
-    return true;
-}
-
+static void i2c1_irq_handler();
+static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
+static void calibrate_sensors();
+static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
 
 /* -- MAIN FUNCTION -- */
 
@@ -375,7 +282,7 @@ int main(){
             }
             value1 /= (float) SENSOR_SAMPLE_AMT;
             value1 *= conversion_factor;
-            printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
+            //printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
             uint8_t detected = (value1 >= current_config.line_threshold) ? 1 : 0;
             data_stream |= ((uint32_t) detected << i);
         }
@@ -393,7 +300,7 @@ int main(){
             }
             value2 /= SENSOR_SAMPLE_AMT;
             value2 *= conversion_factor;
-            printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
+            //printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
             uint8_t detected = (value2 >= current_config.line_threshold) ? 1 : 0;
             data_stream |= ((uint32_t)detected << (i + 16));
         }
@@ -417,9 +324,105 @@ int main(){
             SEI
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
         }
-        //printf("Line direction: %.2f degrees\n", current_data.line[0]);
+        printf("Line direction: %.2f degrees\n", current_data.line[0]);
     }
     return 0;
 }
 
 
+/* -- FUNCTION DEFINITIONS -- */
+
+static void i2c1_irq_handler(){
+    uint32_t intr_stat = i2c1->hw->intr_stat; // Read the interrupt status register
+
+    if(intr_stat & I2C_IC_INTR_STAT_R_RX_FULL_BITS){
+        while(i2c1->hw->status & I2C_IC_STATUS_RFNE_BITS){
+            uint32_t value = i2c1->hw->data_cmd; // Read to clear
+            if(size_rx == RX_BUFFER_MAX_SIZE){
+                size_rx = 0;
+                pointer_rx = 0;
+            }
+            rx_buffer[pointer_rx] = (uint8_t) (value & I2C_IC_DATA_CMD_BITS);
+            pointer_rx = (pointer_rx + 1) % RX_BUFFER_MAX_SIZE;
+            size_rx++;
+        }
+    }
+    if(intr_stat & I2C_IC_INTR_STAT_R_RD_REQ_BITS){ // Need to make sure all data in the tx buffer are sent
+        if(size_tx == LINE_DATA_PACKET_SIZE){
+            i2c1->hw->data_cmd = (uint32_t) (tx_buffer[pointer_tx]); // Send the first byte with the length of the data
+            pointer_tx  = (pointer_tx + 1) % TX_BUFFER_MAX_SIZE; 
+            i2c1->hw->clr_rd_req; // clear read request interrupt
+        }else{
+            size_tx = 0;
+            i2c1->hw->data_cmd = (uint32_t) 0xFF; // tx_empty
+            i2c1->hw->clr_rd_req;
+        }
+    }
+    if(intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS){
+        pointer_tx = 0;
+        i2c1->hw->clr_tx_abrt;
+    }
+}
+
+static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
+    // the 'f' on the end doesn't mean float, it means FAST
+    // taken from https://community.st.com/t5/stm32-mcus-security/calculate-crc-8/td-p/317187
+    uint8_t* pData = (uint8_t*) pBuffer;
+    while(size--){
+        crc = crc ^ *pData++;
+        crc = CRC_Table[crc & 0xFF];
+    }
+    return crc;
+}
+
+static void calibrate_sensors(){
+    // To-do
+}
+
+static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
+    //(void)filter;
+    if(filter){
+        uint32_t initial = datastream;
+        uint8_t start_index = 0;
+        for (int i = 0; i < 32; i++) {
+            if (!(datastream & (1u << i))) { start_index = i; break; }
+        }
+
+        for (int i = 0; i < 32; i++) {
+            uint8_t idx  = (uint8_t)((i + start_index) & 31);
+            uint8_t prev = (uint8_t)((idx + 31) & 31);
+            uint8_t next = (uint8_t)((idx + 1)  & 31);
+            if (datastream & (1u << idx)) {
+                if (!((datastream & (1u << prev)) || (datastream & (1u << next)))) {
+                    datastream &= ~(1u << idx);
+                }
+            }
+        }
+        uint32_t post = datastream;
+        printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
+    }
+
+    float sum_x = 0.0f;
+    float sum_y = 0.0f;
+
+    for (int i = 0; i < 32; ++i) {
+        if (datastream & (1 << i)) {
+            sum_x += sensor_lookup[i][0];
+            sum_y += sensor_lookup[i][1];
+        }
+    }
+    float angle_deg = atan2f(sum_y, sum_x) * (180.0f / (float)M_PI);
+
+    if (sum_x == 0.0f && sum_y == 0.0f) {
+        return false;
+    } else {
+        if (angle_deg < 0.0f) angle_deg += 360.0f;
+        output->line[0] = angle_deg;                  
+        output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y);
+    }
+
+    // Calculate CRC8 over the float values (could be customized)
+    output->checksum = crc8f(0x00,sizeof(output->line), (uint8_t*) &output->line[0]);
+
+    return true;
+}
