@@ -82,6 +82,7 @@ target_include_directories(lineboardV1 PUBLIC
 # Add any user requested libraries
 target_link_libraries(${PROJECT_NAME} 
         pico_i2c_slave
+        pico_time
         hardware_i2c
         hardware_watchdog
         hardware_adc

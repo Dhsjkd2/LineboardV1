@@ -7,6 +7,7 @@
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
 #include "pico/i2c_slave.h"
+#include "pico/time.h"
 #include "hardware/i2c.h"
 #include "hardware/watchdog.h"
 #include "hardware/irq.h"
