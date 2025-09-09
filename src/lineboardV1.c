@@ -428,7 +428,7 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     } else {
         if (angle_deg < 0.0f) angle_deg += 360.0f;
         output->line[0] = angle_deg;                  
-        output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y);
+        output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y) * (float)DIAMETER_MAX_CM;
     }
 
     // Calculate CRC8 over the float values (could be customized)
@@ -445,6 +445,7 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
 
 static blob_t* find_blobs(uint32_t datastream){
     uint8_t start_index = 0;
+    uint8_t num_blobs_found = 0;
     for (int i = 0; i < NUMS_SENSORS; i++) {
         if (!(datastream & (1u << i))) { start_index = i; break; }
     }
@@ -452,4 +453,6 @@ static blob_t* find_blobs(uint32_t datastream){
     for(int i = 0; i < NUMS_SENSORS; i++){
 
     }
+
+
 }
