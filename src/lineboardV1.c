@@ -148,6 +148,7 @@ static void i2c1_irq_handler();
 static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
 static void calibrate_sensors();
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
+static blob_t* find_blobs(uint32_t datastream);
 
 /* -- MAIN FUNCTION -- */
 
@@ -228,7 +229,7 @@ int main(){
     bool colour_changed = false;
 
     // BEFORE START, MUST CALIBRATE
-    //calibrate_sensors();
+    calibrate_sensors();
 
     // Init WDT
     watchdog_enable(1500, 1);
@@ -237,6 +238,7 @@ int main(){
         // clear variables
         value1 = 0.0f;
         value2 = 0.0f;
+        // check if any commands recieved from ESP32
         if(colour_changed){
             SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
             colour_changed = false;
@@ -265,7 +267,7 @@ int main(){
         }
         /* -- LOOP SETUP --*/
 
-
+        
 
         /*-- START OF PROCESSING --*/
 
@@ -377,18 +379,26 @@ static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
 
 static void calibrate_sensors(){
     // To-do
+    __asm__ __volatile__("nop"); // prevent compiler errors
 }
 
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
-    //(void)filter;
+    // Take the time between previous and current call
+    static uint64_t past_time = 0; // declared only once so its okay
+    uint64_t dt = to_us_since_boot(get_absolute_time()) - past_time;
+
+    // Store the previous line direction
+    static float past_line_direction = -1.0f;
+
+    // Filter stray active sensors
     if(filter){
         uint32_t initial = datastream;
         uint8_t start_index = 0;
-        for (int i = 0; i < 32; i++) {
+        for (int i = 0; i < NUMS_SENSORS; i++) {
             if (!(datastream & (1u << i))) { start_index = i; break; }
         }
 
-        for (int i = 0; i < 32; i++) {
+        for (int i = 0; i < NUMS_SENSORS; i++) {
             uint8_t idx  = (uint8_t)((i + start_index) & 31);
             uint8_t prev = (uint8_t)((idx + 31) & 31);
             uint8_t next = (uint8_t)((idx + 1)  & 31);
@@ -405,14 +415,14 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     float sum_x = 0.0f;
     float sum_y = 0.0f;
 
-    for (int i = 0; i < 32; ++i) {
+    for (int i = 0; i < NUMS_SENSORS; ++i) {
         if (datastream & (1 << i)) {
             sum_x += sensor_lookup[i][0];
             sum_y += sensor_lookup[i][1];
         }
     }
     float angle_deg = atan2f(sum_y, sum_x) * (180.0f / (float)M_PI);
-
+    // To-do: Add checks for previous angle and time to ensure that the robot does not get tricked.
     if (sum_x == 0.0f && sum_y == 0.0f) {
         return false;
     } else {
@@ -424,5 +434,22 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     // Calculate CRC8 over the float values (could be customized)
     output->checksum = crc8f(0x00,sizeof(output->line), (uint8_t*) &output->line[0]);
 
+    // Update the previous time
+    past_time = dt;
+    
+    // Update the previous line direction
+    past_line_direction = angle_deg;
+
     return true;
+}
+
+static blob_t* find_blobs(uint32_t datastream){
+    uint8_t start_index = 0;
+    for (int i = 0; i < NUMS_SENSORS; i++) {
+        if (!(datastream & (1u << i))) { start_index = i; break; }
+    }
+
+    for(int i = 0; i < NUMS_SENSORS; i++){
+
+    }
 }
