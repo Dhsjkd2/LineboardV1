@@ -70,7 +70,7 @@ typedef struct{
 typedef struct {
     uint8_t start;
     uint8_t end;
-    float angle;
+    float angle; // average angle of the blob
 }blob_t;
 
 
@@ -149,7 +149,7 @@ static void i2c1_irq_handler();
 static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
 static void calibrate_sensors();
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
-static blob_t* find_blobs(uint32_t datastream);
+static bool find_blobs(uint32_t datastream, blob_t* output, size_t* cnt);
 
 /* -- MAIN FUNCTION -- */
 
@@ -444,9 +444,9 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     return true;
 }
 
-static blob_t* find_blobs(uint32_t datastream){
+static bool find_blobs(uint32_t datastream, blob_t* output, size_t* cnt){
     uint8_t start_index = 0;
-    uint8_t num_blobs_found = 0;
+    size_t num_blobs_found = 0;
     for (int i = 0; i < NUMS_SENSORS; i++) {
         if (!(datastream & (1u << i))) { start_index = i; break; }
     }
@@ -454,6 +454,14 @@ static blob_t* find_blobs(uint32_t datastream){
     for(int i = 0; i < NUMS_SENSORS; i++){
 
     }
+    
+    /* -- END OF CALCULATIONS -- */
+    if(num_blobs_found == 0){
+        // none found
+        return false;
+    }
 
-
+    memcpy(cnt, &num_blobs_found, sizeof(size_t));
+    output = (blob_t*) calloc(num_blobs_found, sizeof(blob_t));
+    return true;
 }
