@@ -445,19 +445,45 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
 }
 
 static bool find_blobs(uint32_t datastream, blob_t* output, size_t* cnt){
+    /*
+    Function to find blobs within a 32 bit bitmask
+    Can define minimum blob length
+
+    Args: 
+    output -> pointer to an array of blobs (will be set by program)
+    cnt -> pointer to the size of the array (will be set by program)
+    datastream -> bitmask
+
+    Returns:
+    bool -> true if blobs found, else false 
+    */
+    
+    // Find the first non-active sensor
     uint8_t start_index = 0;
     size_t num_blobs_found = 0;
     for (int i = 0; i < NUMS_SENSORS; i++) {
         if (!(datastream & (1u << i))) { start_index = i; break; }
     }
 
+    bool on_blob = false;
+    bool lf_start = true;
     for(int i = 0; i < NUMS_SENSORS; i++){
+        uint8_t current_idx = (uint8_t) (i + start_index) & (NUMS_SENSORS - 1);
+        if(lf_start){
 
+        }else if(on_blob){
+            if(){
+                // keep looping until we find the end
+                continue;
+            }else{
+                num_blobs_found ++;
+            }
+        }
     }
     
     /* -- END OF CALCULATIONS -- */
     if(num_blobs_found == 0){
-        // none found
+        // none found, do not allocate memory
         return false;
     }
 
