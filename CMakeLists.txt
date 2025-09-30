@@ -31,6 +31,10 @@ include(pico_sdk_import.cmake)
 
 project(lineboardV1 C CXX ASM)
 
+# Set compiler optimisations to -O2 level
+add_compile_options(-O2)
+
+
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
