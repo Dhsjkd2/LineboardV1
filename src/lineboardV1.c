@@ -538,6 +538,13 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
     Usage note:
     Ensure the pointer to output is valid and not NULL as the output will be copied to the pointer (there are checks but function will fail)
     */
+
+    /* -- FIRST CALL STUFF -- */
+    static uint64_t past_time = 0; 
+    static float past_line_direction = -1.0f;       
+    uint64_t dt = to_us_since_boot(get_absolute_time()) - past_time;
+    /* -- END FIRST CALL STUFF -- */
+
     if(filter){
         uint32_t initial = datastream;
         uint8_t start_index = 0;
@@ -574,7 +581,7 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             // in other words, the average of the first and last blob
             ret.line[0] = (found_blobs[0].angle + found_blobs[found_blobs_size - 1].angle) / 2.0f;
 
-            // Calculate distance of the line
+            // Calculate distance of the line (To-do: actl implement it)
             ret.line[1] = 0.0f;
 
         }else{
@@ -592,6 +599,12 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
         return false; // invalid pointer
     }
     memcpy(output, &ret, sizeof(linedata_t));
+
+    // Update the previous time
+    past_time = dt;
+    
+    // Update the previous line direction
+    past_line_direction = ret.line[0];
 
     return true;
 }
