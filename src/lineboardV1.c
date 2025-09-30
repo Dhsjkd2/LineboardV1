@@ -92,6 +92,7 @@ typedef struct {
 } while (0)
 #define SET_LEDS(COLOUR, CNT) do{for(int j = 0; j < CNT; j++){pio_sm_put_blocking(rgb_pio, sm, COLOUR << 8);}}while(0);
 
+
 /* -- CONSTANTS -- */
 static const float sensor_lookup[32][2] = {
     {1.000000f, 0.000000f}, {0.980785f, 0.195090f}, {0.923880f, 0.382683f}, {0.831470f, 0.555570f},
@@ -149,7 +150,7 @@ static void i2c1_irq_handler();
 static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
 static void calibrate_sensors();
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
-static bool find_blobs(uint32_t datastream, blob_t* output, size_t* cnt);
+static size_t find_blobs(uint32_t datastream, blob_t* output);
 
 /* -- MAIN FUNCTION -- */
 
@@ -444,18 +445,21 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     return true;
 }
 
-static bool find_blobs(uint32_t datastream, blob_t* output, size_t* cnt){
+static size_t find_blobs(uint32_t datastream, blob_t* output){
     /*
     Function to find blobs within a 32 bit bitmask
     Can define minimum blob length
 
     Args: 
     output -> pointer to an array of blobs (will be set by program)
-    cnt -> pointer to the size of the array (will be set by program)
     datastream -> bitmask
 
     Returns:
-    bool -> true if blobs found, else false 
+    size_t -> if != 0, number of blobs found and output is valid
+              == 0, no blobs found and output is invalid
+
+    
+    Note: output pointer MUST be freed by user
     */
     
     // Find the first non-active sensor
@@ -464,30 +468,49 @@ static bool find_blobs(uint32_t datastream, blob_t* output, size_t* cnt){
     for (int i = 0; i < NUMS_SENSORS; i++) {
         if (!(datastream & (1u << i))) { start_index = i; break; }
     }
-
+    
+    // Start finding blobs 
     bool on_blob = false;
     bool lf_start = true;
+    blob_t found[NUMS_SENSORS - 1] = {0}; // worst case scenario, every second sensor is a blob (blob defined as an isolated chain of active sensors)
+
     for(int i = 0; i < NUMS_SENSORS; i++){
         uint8_t current_idx = (uint8_t) (i + start_index) & (NUMS_SENSORS - 1);
         if(lf_start){
-
+            if(datastream & (1u << current_idx)){
+                // found the start of a blob
+                found[num_blobs_found].start = current_idx;
+                on_blob = true;
+                lf_start = false;
+            }
         }else if(on_blob){
-            if(){
+            if(datastream & (1u << current_idx)){
                 // keep looping until we find the end
                 continue;
             }else{
+                // blob ended 1 sensor ago
+                found[num_blobs_found].end = current_idx - 1;
+                found[num_blobs_found].angle = (sense_pos[found[num_blobs_found].start] + sense_pos[found[num_blobs_found].end]) / 2.0f;
                 num_blobs_found ++;
             }
         }
     }
     
     /* -- END OF CALCULATIONS -- */
+    blob_t* ret = NULL;
+
     if(num_blobs_found == 0){
-        // none found, do not allocate memory
-        return false;
+        // none found, do not copy
+        return 0;
+    }else{
+        // at least one found, assign memory and copy the ones needed
+        ret = (blob_t*) calloc(num_blobs_found, sizeof(blob_t));
+        if(ret == NULL){
+            return 0; // failed to allocate memory
+        }
+        memcpy(ret, &found[0], num_blobs_found * sizeof(blob_t));
+        output = ret;
     }
 
-    memcpy(cnt, &num_blobs_found, sizeof(size_t));
-    output = (blob_t*) calloc(num_blobs_found, sizeof(blob_t));
-    return true;
+    return num_blobs_found;
 }
