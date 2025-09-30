@@ -581,8 +581,9 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             // in other words, the average of the first and last blob
             ret.line[0] = (found_blobs[0].angle + found_blobs[found_blobs_size - 1].angle) / 2.0f;
 
-            // Calculate distance of the line (To-do: actl implement it)
-            ret.line[1] = 0.0f;
+            // Calculate distance of the line
+            float d_theta = fabsf(found_blobs[0].angle - found_blobs[found_blobs_size - 1].angle);
+            ret.line[1] = (DIAMETER_MAX_CM / 2.0f) * cosf(d_theta / 2.0f);
 
         }else{
             return false; // failed to find blobs
