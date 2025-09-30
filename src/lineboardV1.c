@@ -524,6 +524,20 @@ static size_t find_blobs(uint32_t datastream, blob_t* output){
 }
 
 static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool filter){
+    /*
+    Function to calculate line direction and distance using blobs
+    Args:
+    datastream -> 32 bit bitmask of active sensors
+    output -> pointer to linedata_t struct to store the output
+    filter -> whether to filter stray active sensors
+
+    Returns:
+    bool -> true if line found and output is valid
+            false if no line found or error
+
+    Usage note:
+    Ensure the pointer to output is valid and not NULL as the output will be copied to the pointer (there are checks but function will fail)
+    */
     if(filter){
         uint32_t initial = datastream;
         uint8_t start_index = 0;
@@ -572,7 +586,11 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
     }
 
     // Finally, calculate the CRC8 + copy to output
+    // note: Must copy the value all at once rather than part by part to ensure all the data is copied over
     ret.checksum = crc8f(0x00, sizeof(ret.line), (uint8_t*) &ret.line[0]);
+    if(output == NULL){
+        return false; // invalid pointer
+    }
     memcpy(output, &ret, sizeof(linedata_t));
 
     return true;
