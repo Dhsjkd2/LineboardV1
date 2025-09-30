@@ -151,6 +151,8 @@ static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
 static void calibrate_sensors();
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
 static size_t find_blobs(uint32_t datastream, blob_t* output);
+static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool filter);
+static int compare(const void* a, const void* b); // for qsort
 
 /* -- MAIN FUNCTION -- */
 
@@ -433,6 +435,12 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
         output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y) * (float)DIAMETER_MAX_CM;
     }
 
+    // Check for sudden large changes in angle
+    if (fabsf(output->line[0] - past_line_direction) > 90.0f && dt < 200000) {
+        // If the change is too large and too quick, revert to previous direction
+        output->line[0] = past_line_direction;
+    }
+
     // Calculate CRC8 over the float values (could be customized)
     output->checksum = crc8f(0x00,sizeof(output->line), (uint8_t*) &output->line[0]);
 
@@ -513,4 +521,72 @@ static size_t find_blobs(uint32_t datastream, blob_t* output){
     }
 
     return num_blobs_found;
+}
+
+static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool filter){
+    if(filter){
+        uint32_t initial = datastream;
+        uint8_t start_index = 0;
+        for (int i = 0; i < NUMS_SENSORS; i++) {
+            if (!(datastream & (1u << i))) { start_index = i; break; }
+        }
+
+        for (int i = 0; i < NUMS_SENSORS; i++) {
+            uint8_t idx  = (uint8_t)((i + start_index) & 31);
+            uint8_t prev = (uint8_t)((idx + 31) & 31);
+            uint8_t next = (uint8_t)((idx + 1)  & 31);
+            if (datastream & (1u << idx)) {
+                if (!((datastream & (1u << prev)) || (datastream & (1u << next)))) {
+                    datastream &= ~(1u << idx);
+                }
+            }
+        }
+        uint32_t post = datastream;
+        printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
+    }
+
+    // After filtering, find blobs and process the data
+    blob_t* found_blobs = NULL;
+    linedata_t ret = {0};
+    size_t found_blobs_size = find_blobs(datastream, found_blobs);
+
+    if(found_blobs_size != 0){
+        // find blobs algorithm worked successfully (< 0 blobs founds)
+        if(!found_blobs == NULL){
+            // sort based on angle
+            qsort(&found_blobs[0], found_blobs_size, sizeof(blob_t), compare);
+
+            // the true direction of the line should be the average of the two "extremities"
+            // in other words, the average of the first and last blob
+            ret.line[0] = (found_blobs[0].angle + found_blobs[found_blobs_size - 1].angle) / 2.0f;
+
+            // Calculate distance of the line
+            ret.line[1] = 0.0f;
+
+        }else{
+            return false; // failed to find blobs
+        }
+    }
+    if(ret.line[0] == -1.0f || ret.line[1] == -1.0f){
+        return false; // no line found
+    }
+
+    // Finally, calculate the CRC8 + copy to output
+    ret.checksum = crc8f(0x00, sizeof(ret.line), (uint8_t*) &ret.line[0]);
+    memcpy(output, &ret, sizeof(linedata_t));
+
+    return true;
+}
+
+static int compare(const void* a, const void* b){
+    /* 
+    Q-sort compare function adapted for blob_t sorting
+    Return code: 
+    - value: A after B
+    + value: B after A
+    0: equal
+
+    Note: very similar to sorting ints, except we are sorting based on the angle 
+    */
+    return ( ((blob_t*)a)->angle - ((blob_t*)b)->angle );
 }
