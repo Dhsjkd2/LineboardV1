@@ -150,7 +150,7 @@ static void i2c1_irq_handler();
 static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
 static void calibrate_sensors();
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
-static size_t find_blobs(uint32_t datastream, blob_t* output);
+static size_t find_blobs(uint32_t datastream, blob_t** output);
 static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool filter);
 static int compare(const void* a, const void* b); // for qsort
 
@@ -278,6 +278,7 @@ int main(){
         // mux 1L SS1 - SS4
         adc_select_input(0); // Select the ADC pin to MUX 1
         for(uint8_t i = 0; i < 16; i++){
+            value1 = 0.0f;
             gpio_put(SS1, select_configs[i][0]);
             gpio_put(SS2, select_configs[i][1]);
             gpio_put(SS3, select_configs[i][2]);
@@ -296,6 +297,7 @@ int main(){
         // mux 2L SS5 - SS8
         adc_select_input(1); // Select the ADC pin to MUX 2
         for (uint8_t i = 0; i < 16; i++){
+            value2 = 0.0f;
             gpio_put(SS5, select_configs[i][0]);
             gpio_put(SS6, select_configs[i][1]);
             gpio_put(SS7, select_configs[i][2]);
@@ -312,7 +314,7 @@ int main(){
         }
 
 
-        if(!calculate_line_blobs(data_stream, &current_data, true)){
+        if(!calculate_line(data_stream, &current_data, true)){
             // so we can differentiate between line in front and no line
             current_data.line[0] = -1.0f;
             current_data.line[1] = -1.0f;
@@ -389,10 +391,14 @@ static void calibrate_sensors(){
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
     // Take the time between previous and current call
     static uint64_t past_time = 0; // declared only once so its okay
-    uint64_t dt = to_us_since_boot(get_absolute_time()) - past_time;
+    uint64_t current_time = to_us_since_boot(get_absolute_time());
+    uint64_t dt = current_time - past_time;
 
     // Store the previous line direction
     static float past_line_direction = -1.0f;
+
+    // Output
+    linedata_t ret = {0};
 
     // Filter stray active sensors
     if(filter){
@@ -431,21 +437,24 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
         return false;
     } else {
         if (angle_deg < 0.0f) angle_deg += 360.0f;
-        output->line[0] = angle_deg;                  
-        output->line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y) * (float)DIAMETER_MAX_CM;
+        ret.line[0] = angle_deg;                  
+        ret.line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y) * (float)DIAMETER_MAX_CM;
     }
 
     // Check for sudden large changes in angle
-    if (fabsf(output->line[0] - past_line_direction) > 90.0f && dt < 200000) {
+    if (fabsf(ret.line[0] - past_line_direction) > 90.0f && dt < 200000) {
         // If the change is too large and too quick, revert to previous direction
-        output->line[0] = past_line_direction;
+        ret.line[0] = past_line_direction;
     }
 
     // Calculate CRC8 over the float values (could be customized)
-    output->checksum = crc8f(0x00,sizeof(output->line), (uint8_t*) &output->line[0]);
+    ret.checksum = crc8f(0x00,sizeof(ret.line), (uint8_t*) &ret.line[0]);
+
+    // Finally, copy the output
+    memcpy(&ret, output, sizeof(linedata_t));
 
     // Update the previous time
-    past_time = dt;
+    past_time = current_time;
     
     // Update the previous line direction
     past_line_direction = angle_deg;
@@ -453,7 +462,7 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     return true;
 }
 
-static size_t find_blobs(uint32_t datastream, blob_t* output){
+static size_t find_blobs(uint32_t datastream, blob_t** output){
     /*
     Function to find blobs within a 32 bit bitmask
     Can define minimum blob length
@@ -483,7 +492,7 @@ static size_t find_blobs(uint32_t datastream, blob_t* output){
     blob_t found[NUMS_SENSORS - 1] = {0}; // worst case scenario, every second sensor is a blob (blob defined as an isolated chain of active sensors)
 
     for(int i = 0; i < NUMS_SENSORS; i++){
-        uint8_t current_idx = (uint8_t) (i + start_index) & (NUMS_SENSORS - 1);
+        uint8_t current_idx = (uint8_t) (i + start_index) % (NUMS_SENSORS - 1);
         if(lf_start){
             if(datastream & (1u << current_idx)){
                 // found the start of a blob
@@ -517,7 +526,7 @@ static size_t find_blobs(uint32_t datastream, blob_t* output){
             return 0; // failed to allocate memory
         }
         memcpy(ret, &found[0], num_blobs_found * sizeof(blob_t));
-        output = ret;
+        *output = ret;
     }
 
     return num_blobs_found;
@@ -541,8 +550,9 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
 
     /* -- FIRST CALL STUFF -- */
     static uint64_t past_time = 0; 
-    static float past_line_direction = -1.0f;       
-    uint64_t dt = to_us_since_boot(get_absolute_time()) - past_time;
+    static float past_line_direction = -1.0f;  
+    uint64_t now = to_us_since_boot(get_absolute_time());   
+    uint64_t dt = now - past_time;
     /* -- END FIRST CALL STUFF -- */
 
     if(filter){
@@ -569,11 +579,11 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
     // After filtering, find blobs and process the data
     blob_t* found_blobs = NULL;
     linedata_t ret = {0};
-    size_t found_blobs_size = find_blobs(datastream, found_blobs);
+    size_t found_blobs_size = find_blobs(datastream, &found_blobs);
 
     if(found_blobs_size != 0){
         // find blobs algorithm worked successfully (< 0 blobs founds)
-        if(!found_blobs == NULL){
+        if(found_blobs != NULL){
             // sort based on angle
             qsort(&found_blobs[0], found_blobs_size, sizeof(blob_t), compare);
 
@@ -586,12 +596,18 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             ret.line[1] = (DIAMETER_MAX_CM / 2.0f) * cosf(d_theta / 2.0f);
 
         }else{
-            return false; // failed to find blobs
+            goto fail;
         }
     }
     if(ret.line[0] == -1.0f || ret.line[1] == -1.0f){
-        return false; // no line found
+        goto fail; // no line found
     }
+
+    // Update the previous time
+    past_time = now;
+    
+    // Update the previous line direction
+    past_line_direction = ret.line[0];
 
     // Finally, calculate the CRC8 + copy to output
     // note: Must copy the value all at once rather than part by part to ensure all the data is copied over
@@ -600,18 +616,22 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
         return false; // invalid pointer
     }
     memcpy(output, &ret, sizeof(linedata_t));
+
+    goto success;
     
+    success:
     // since we are done with blobs, free the memory
     free(found_blobs);
     found_blobs = NULL;
 
-    // Update the previous time
-    past_time = dt;
-    
-    // Update the previous line direction
-    past_line_direction = ret.line[0];
-
     return true;
+
+    fail:
+    // since we are done with blobs, free the memory
+    free(found_blobs);
+    found_blobs = NULL;
+
+    return false;
 }
 
 static int compare(const void* a, const void* b){
@@ -624,5 +644,5 @@ static int compare(const void* a, const void* b){
 
     Note: very similar to sorting ints, except we are sorting based on the angle 
     */
-    return ( ((blob_t*)a)->angle - ((blob_t*)b)->angle );
+    return ( ((blob_t*)a)->angle > ((blob_t*)b)->angle ) - ( ((blob_t*)a)->angle < ((blob_t*)b)->angle );
 }
