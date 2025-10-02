@@ -312,7 +312,7 @@ int main(){
         }
 
 
-        if(!calculate_line(data_stream, &current_data, true)){
+        if(!calculate_line_blobs(data_stream, &current_data, true)){
             // so we can differentiate between line in front and no line
             current_data.line[0] = -1.0f;
             current_data.line[1] = -1.0f;
@@ -600,6 +600,10 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
         return false; // invalid pointer
     }
     memcpy(output, &ret, sizeof(linedata_t));
+    
+    // since we are done with blobs, free the memory
+    free(found_blobs);
+    found_blobs = NULL;
 
     // Update the previous time
     past_time = dt;
