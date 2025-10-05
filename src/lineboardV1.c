@@ -613,7 +613,7 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
     // note: Must copy the value all at once rather than part by part to ensure all the data is copied over
     ret.checksum = crc8f(0x00, sizeof(ret.line), (uint8_t*) &ret.line[0]);
     if(output == NULL){
-        return false; // invalid pointer
+        goto fail;
     }
     memcpy(output, &ret, sizeof(linedata_t));
 
@@ -642,7 +642,7 @@ static int compare(const void* a, const void* b){
     + value: B after A
     0: equal
 
-    Note: very similar to sorting ints, except we are sorting based on the angle 
+    Note: very similar to sorting ints, except we are sorting based on the angle (very smart compare hack below)
     */
     return ( ((blob_t*)a)->angle > ((blob_t*)b)->angle ) - ( ((blob_t*)a)->angle < ((blob_t*)b)->angle );
 }
