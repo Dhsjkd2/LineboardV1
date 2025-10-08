@@ -419,7 +419,7 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
             }
         }
         uint32_t post = datastream;
-        printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
+        //printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
     }
 
     float sum_x = 0.0f;
@@ -451,7 +451,7 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
     ret.checksum = crc8f(0x00,sizeof(ret.line), (uint8_t*) &ret.line[0]);
 
     // Finally, copy the output
-    memcpy(&ret, output, sizeof(linedata_t));
+    memcpy(output, &ret, sizeof(linedata_t));
 
     // Update the previous time
     past_time = current_time;
