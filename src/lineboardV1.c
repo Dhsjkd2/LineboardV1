@@ -507,10 +507,16 @@ static size_t find_blobs(uint32_t datastream, blob_t** output){
             }else{
                 // blob ended 1 sensor ago
                 found[num_blobs_found].end = current_idx - 1;
-                found[num_blobs_found].angle = (sense_pos[found[num_blobs_found].start] + sense_pos[found[num_blobs_found].end]) / 2.0f;
+                found[num_blobs_found].angle = (sense_pos[found[num_blobs_found].start] + sense_pos[found[num_blobs_found].end]) * 0.5f;
                 num_blobs_found ++;
             }
         }
+    }
+    // If we end on a blob make sure to register it
+    if(on_blob){
+        found[num_blobs_found].end = (start_index + NUMS_SENSORS - 1) % NUMS_SENSORS;
+        found[num_blobs_found].angle = (sense_pos[found[num_blobs_found].start] + sense_pos[found[num_blobs_found].end]) * 0.5f;
+        num_blobs_found ++;
     }
     
     /* -- END OF CALCULATIONS -- */
@@ -601,6 +607,7 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
     }else{
         // else algorithm failed
         // no need to jump to fail because no memory allocated
+        // though free(NULL) is safe
         return false;
     }
     if(ret.line[0] == -1.0f || ret.line[1] == -1.0f){
