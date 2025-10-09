@@ -598,6 +598,10 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
         }else{
             goto fail;
         }
+    }else{
+        // else algorithm failed
+        // no need to jump to fail because no memory allocated
+        return false;
     }
     if(ret.line[0] == -1.0f || ret.line[1] == -1.0f){
         goto fail; // no line found
