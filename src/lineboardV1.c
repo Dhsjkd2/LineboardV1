@@ -332,7 +332,9 @@ int main(){
             SEI
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
         }
-        printf("Line direction: %.2f degrees\n", current_data.line[0]);
+        if(current_data.line[0] != -1.0f){
+            printf("Line direction: %.2f degrees\n", current_data.line[0]);
+        }
     }
     return 0;
 }
@@ -489,10 +491,10 @@ static size_t find_blobs(uint32_t datastream, blob_t** output){
     // Start finding blobs 
     bool on_blob = false;
     bool lf_start = true;
-    blob_t found[NUMS_SENSORS - 1] = {0}; // worst case scenario, every second sensor is a blob (blob defined as an isolated chain of active sensors)
+    blob_t found[NUMS_SENSORS] = {0}; // worst case scenario, every sensor is a blob (blob defined as an isolated chain of active sensors)
 
     for(int i = 0; i < NUMS_SENSORS; i++){
-        uint8_t current_idx = (uint8_t) (i + start_index) % (NUMS_SENSORS - 1);
+        uint8_t current_idx = (uint8_t) (i + start_index) % (NUMS_SENSORS);
         if(lf_start){
             if(datastream & (1u << current_idx)){
                 // found the start of a blob
@@ -579,7 +581,7 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             }
         }
         uint32_t post = datastream;
-        printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
+        //printf("Before: %" PRIu32 ", After: %" PRIu32 "\n", initial, post);
     }
 
     // After filtering, find blobs and process the data
