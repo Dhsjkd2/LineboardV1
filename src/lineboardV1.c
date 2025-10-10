@@ -153,6 +153,7 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
 static size_t find_blobs(uint32_t datastream, blob_t** output);
 static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool filter);
 static int compare(const void* a, const void* b); // for qsort
+static inline float wrap_deg(float a); // wrap angle to [0, 360)
 
 /* -- MAIN FUNCTION -- */
 
@@ -598,7 +599,7 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             // the true direction of the line should be the average of the two "extremities"
             // in other words, the average of the first and last blob
             // circular mean function (degrees): mean = atan2(sin(a) + sin(b), cos(a) + cos(b)) * (180/pi)
-            ret.line[0] = atan2(sinf(found_blobs[0].angle * (float)M_PI / 180.0f) + sinf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f), cosf(found_blobs[0].angle * (float)M_PI / 180.0f) + cosf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f)) * ((float)M_PI / 180.0f);
+            ret.line[0] = wrap_deg((sinf(found_blobs[0].angle * (float)M_PI / 180.0f) + sinf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f), cosf(found_blobs[0].angle * (float)M_PI / 180.0f) + cosf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f)) * ((float)180.0f / M_PI));
 
             // Calculate distance of the line
             float d_theta = fabsf(found_blobs[0].angle - found_blobs[found_blobs_size - 1].angle);
@@ -659,4 +660,10 @@ static int compare(const void* a, const void* b){
     Note: very similar to sorting ints, except we are sorting based on the angle (very smart compare hack below)
     */
     return ( ((blob_t*)a)->angle > ((blob_t*)b)->angle ) - ( ((blob_t*)a)->angle < ((blob_t*)b)->angle );
+}
+
+static inline float wrap_deg(float a){
+    while(a < 0.0f) a += 360.0f;
+    while(a >= 360.0f) a -= 360.0f;
+    return a;
 }
