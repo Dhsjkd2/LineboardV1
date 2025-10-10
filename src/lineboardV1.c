@@ -597,11 +597,12 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
 
             // the true direction of the line should be the average of the two "extremities"
             // in other words, the average of the first and last blob
-            ret.line[0] = (found_blobs[0].angle + found_blobs[found_blobs_size - 1].angle) / 2.0f;
+            // circular mean function (degrees): mean = atan2(sin(a) + sin(b), cos(a) + cos(b)) * (180/pi)
+            ret.line[0] = atan2(sinf(found_blobs[0].angle * (float)M_PI / 180.0f) + sinf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f), cosf(found_blobs[0].angle * (float)M_PI / 180.0f) + cosf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f)) * ((float)M_PI / 180.0f);
 
             // Calculate distance of the line
             float d_theta = fabsf(found_blobs[0].angle - found_blobs[found_blobs_size - 1].angle);
-            ret.line[1] = (DIAMETER_MAX_CM / 2.0f) * cosf(d_theta / 2.0f);
+            ret.line[1] = (DIAMETER_MAX_CM / 2.0f) * cosf(d_theta / 2.0f * ((float)M_PI / 180.0f)); // convert to radians
 
         }else{
             goto fail;
