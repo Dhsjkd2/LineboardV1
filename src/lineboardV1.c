@@ -213,7 +213,8 @@ int main(){
     // init RGB LEDs
     config_settings_t current_config = {
         .colour = RED_DEFAULT << 8,
-        .line_threshold = 0.14f,
+        .line_threshold = 0.15f,
+        .lifted_threshold = 0.08f,
     };
     PIO rgb_pio = pio0;
     uint sm = 0;
@@ -229,13 +230,14 @@ int main(){
     }
     SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
 
-    
+    int nums_lifted = 0;
     uint8_t checksum = 0;
     uint32_t data_stream = 0;
     linedata_t current_data;
     float value1 = 0.0f;
     float value2 = 0.0f;
     bool colour_changed = false;
+
 
     // BEFORE START, MUST CALIBRATE
     calibrate_sensors(&current_config);
@@ -248,6 +250,7 @@ int main(){
         // clear variables
         value1 = 0.0f;
         value2 = 0.0f;
+        nums_lifted = 0;
         // check if any commands recieved from ESP32
         if(colour_changed){
             SET_LEDS(current_config.colour >> 8, MAXIMUM_NUM_NEOPIXELS);
@@ -295,8 +298,9 @@ int main(){
             }
             value1 /= (float) SENSOR_SAMPLE_AMT;
             value1 *= conversion_factor;
-            //printf("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
+            //ULOG_INFO("Sensor %d: ADC Voltage = %.3f V\n", i, value1);
             uint8_t detected = (value1 >= current_config.line_threshold) ? 1 : 0;
+            if(value1 <= current_config.lifted_threshold) nums_lifted++;
             data_stream |= ((uint32_t) detected << i);
         }
         
@@ -314,11 +318,15 @@ int main(){
             }
             value2 /= SENSOR_SAMPLE_AMT;
             value2 *= conversion_factor;
-            //printf("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
+            //ULOG_INFO("Sensor %d: ADC Voltage = %.3f V\n", 16 + i, value2);
             uint8_t detected = (value2 >= current_config.line_threshold) ? 1 : 0;
+            if(value2 <= current_config.lifted_threshold) nums_lifted++;
             data_stream |= ((uint32_t)detected << (i + 16));
         }
 
+        if(nums_lifted > 15){
+            ULOG_INFO("Robot is lifted! (%d sensors lifted)", nums_lifted);
+        }
 
         if(!calculate_line_blobs(data_stream, &current_data, true)){
             // so we can differentiate between line in front and no line
@@ -621,7 +629,7 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             }
 
             // Calculate distance of the line
-            float d_theta = fabsf(found_blobs[0].angle - found_blobs[found_blobs_size - 1].angle);
+            float d_theta = fabsf(wrap_deg(found_blobs[0].angle - found_blobs[found_blobs_size - 1].angle));
             ret.line[1] = (DIAMETER_MAX_CM / 2.0f) * cosf(d_theta / 2.0f * ((float)M_PI / 180.0f)); // convert to radians
 
         }else{
@@ -675,10 +683,10 @@ static int compare(const void* a, const void* b){
     - value: A after B
     + value: B after A
     0: equal
-
-    Note: very similar to sorting ints, except we are sorting based on the angle (very smart compare hack below)
     */
-    return ( ((blob_t*)a)->angle > ((blob_t*)b)->angle ) - ( ((blob_t*)a)->angle < ((blob_t*)b)->angle );
+    float angle_true_a = ((blob_t*)a)->angle > 180.0f ? fabsf(((blob_t*)a)->angle - 360.0f) : fabsf(((blob_t*)a)->angle);
+    float angle_true_b = ((blob_t*)b)->angle > 180.0f ? fabsf(((blob_t*)b)->angle - 360.0f) : fabsf(((blob_t*)b)->angle);
+    return (angle_true_a > angle_true_b) - (angle_true_a < angle_true_b);
 }
 
 static inline float wrap_deg(float a){
