@@ -49,6 +49,9 @@ add_executable(lineboardV1
     src/ws2812.pio
 )
 
+# add uLog
+add_subdirectory(lib/ulog)
+
 # PIO stuff
 set(PIO_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/ws2812.pio)
 set_source_files_properties(${PIO_SRC} PROPERTIES PIO_OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -94,8 +97,11 @@ target_link_libraries(${PROJECT_NAME}
         hardware_pio
         hardware_clocks
         hardware_sync
+        ulog
 )
 
+target_sources(lineboardV1 PRIVATE lib/ulog/ulog.c)   # make sure the implementation is built
+target_compile_definitions(lineboardV1 PRIVATE ULOG_ENABLED)  # turn logging on
 
 pico_add_extra_outputs(lineboardV1)
 

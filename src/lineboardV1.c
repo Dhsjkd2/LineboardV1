@@ -13,6 +13,7 @@
 #include "hardware/irq.h"
 #include "hardware/adc.h"
 #include "hardware/sync.h"
+#include "lib/ulog/ulog.h"
 //#include "FreeRTOS.h"
 //#include "task.h" 
 //#include "semphr.h"
@@ -60,6 +61,7 @@ volatile uint8_t size_rx = 0;
 typedef struct {
     uint32_t colour; // GRB
     float line_threshold;
+    float lifted_threshold; // threshold to consider when the robot is lifted
 }config_settings_t;
 
 typedef struct{
@@ -75,8 +77,6 @@ typedef struct {
 
 
 /* -- MACROS -- */
-
-#define LOG(X) do{if(stdio_usb_connected()){printf(X);}}while(0);
 #define CLI uint32_t restore_status = save_and_disable_interrupts();
 #define SEI restore_interrupts(restore_status);
 #define HEX_DUMP_LINE(label, buffer, len) do {                              \
@@ -148,18 +148,22 @@ static const uint8_t CRC_Table[] = {
 
 static void i2c1_irq_handler();
 static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer);
-static void calibrate_sensors();
+static void calibrate_sensors(config_settings_t* config);
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter);
 static size_t find_blobs(uint32_t datastream, blob_t** output);
 static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool filter);
 static int compare(const void* a, const void* b); // for qsort
+static inline float circular_mean_deg(float a, float b); // circular mean of two angles in degrees
 static inline float wrap_deg(float a); // wrap angle to [0, 360)
+static void console_log(ulog_level_t level, char* msg);
 
 /* -- MAIN FUNCTION -- */
 
 int main(){
-    // Init STDIO
     stdio_init_all();
+
+    ULOG_INIT();
+    ULOG_SUBSCRIBE(console_log, ULOG_INFO_LEVEL);
     
     // Setup data buffers
     memset(&rx_buffer[0], 0, RX_BUFFER_MAX_SIZE);
@@ -234,10 +238,11 @@ int main(){
     bool colour_changed = false;
 
     // BEFORE START, MUST CALIBRATE
-    calibrate_sensors();
+    calibrate_sensors(&current_config);
 
     // Init WDT
     watchdog_enable(1500, 1);
+
     for(;;){
         watchdog_update();
         // clear variables
@@ -256,14 +261,14 @@ int main(){
                 memcpy(&new_threshold, &rx_buffer[4], sizeof(float));
                 if(new_threshold != -1.0f){
                     memcpy(&current_config.line_threshold, &rx_buffer[4], sizeof(float));
-                    LOG("Recieved new threshold!\n");
+                    ULOG_INFO("Recieved new threshold: %.3f V", current_config.line_threshold);
                 }
                 uint32_t new_colour = (rx_buffer[0] << 24 | rx_buffer[1] << 16 | rx_buffer[2] << 8 | rx_buffer[3]); 
                 if(new_colour != 0xFFFFFFFF){
                     // some fields are optional
                     memcpy(&current_config.colour, &rx_buffer[0], 4);
                     colour_changed = true;
-                    LOG("Recieved new colour!\n")
+                    ULOG_INFO("Recieved new colour: 0x%06X", current_config.colour >> 8);
                 }
             }
             memset(&rx_buffer, 0, RX_BUFFER_MAX_SIZE); // clear rx buffer after this
@@ -334,7 +339,7 @@ int main(){
             size_tx = 2*sizeof(float) + sizeof(uint8_t);
         }
         if(current_data.line[0] != -1.0f){
-            printf("Line direction: %.2f degrees\n", current_data.line[0]);
+            ULOG_INFO("Line Dir: %.2f deg, Line Dist: %.2f cm", current_data.line[0], current_data.line[1]);
         }
     }
     return 0;
@@ -386,9 +391,19 @@ static uint8_t crc8f(uint8_t crc, size_t size, void* pBuffer){
     return crc;
 }
 
-static void calibrate_sensors(){
+static void calibrate_sensors(config_settings_t* config){
     // To-do
     __asm__ __volatile__("nop"); // prevent compiler errors
+}
+
+static void console_log(ulog_level_t level, char* msg){
+    if(!stdio_usb_connected()) return;
+    printf("console :%s [%s]: %s\n",
+    "",
+    ulog_level_name(level),
+    msg
+    );
+    fflush(stdout);
 }
 
 static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter) {
@@ -434,12 +449,11 @@ static bool calculate_line(uint32_t datastream, linedata_t* output, bool filter)
             sum_y += sensor_lookup[i][1];
         }
     }
-    float angle_deg = atan2f(sum_y, sum_x) * (180.0f / (float)M_PI);
+    float angle_deg = wrap_deg(atan2(sum_y, sum_x) * (180.0f / (float)M_PI));
     // To-do: Add checks for previous angle and time to ensure that the robot does not get tricked.
     if (sum_x == 0.0f && sum_y == 0.0f) {
         return false;
     } else {
-        if (angle_deg < 0.0f) angle_deg += 360.0f;
         ret.line[0] = angle_deg;                  
         ret.line[1] = sqrtf(sum_x * sum_x + sum_y * sum_y) * (float)DIAMETER_MAX_CM;
     }
@@ -510,7 +524,7 @@ static size_t find_blobs(uint32_t datastream, blob_t** output){
             }else{
                 // blob ended 1 sensor ago
                 found[num_blobs_found].end = current_idx - 1;
-                found[num_blobs_found].angle = (sense_pos[found[num_blobs_found].start] + sense_pos[found[num_blobs_found].end]) * 0.5f;
+                found[num_blobs_found].angle = wrap_deg(circular_mean_deg(sense_pos[found[num_blobs_found].start], sense_pos[found[num_blobs_found].end]));
                 num_blobs_found ++;
             }
         }
@@ -518,8 +532,8 @@ static size_t find_blobs(uint32_t datastream, blob_t** output){
     // If we end on a blob make sure to register it
     if(on_blob){
         found[num_blobs_found].end = (start_index + NUMS_SENSORS - 1) % NUMS_SENSORS;
-        found[num_blobs_found].angle = (sense_pos[found[num_blobs_found].start] + sense_pos[found[num_blobs_found].end]) * 0.5f;
-        num_blobs_found ++;
+        found[num_blobs_found].angle = wrap_deg(circular_mean_deg(sense_pos[found[num_blobs_found].start], sense_pos[found[num_blobs_found].end]));
+        num_blobs_found++;
     }
     
     /* -- END OF CALCULATIONS -- */
@@ -596,10 +610,15 @@ static bool calculate_line_blobs(uint32_t datastream, linedata_t* output, bool f
             // sort based on angle
             qsort(&found_blobs[0], found_blobs_size, sizeof(blob_t), compare);
 
-            // the true direction of the line should be the average of the two "extremities"
-            // in other words, the average of the first and last blob
-            // circular mean function (degrees): mean = atan2(sin(a) + sin(b), cos(a) + cos(b)) * (180/pi)
-            ret.line[0] = wrap_deg((sinf(found_blobs[0].angle * (float)M_PI / 180.0f) + sinf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f), cosf(found_blobs[0].angle * (float)M_PI / 180.0f) + cosf(found_blobs[found_blobs_size-1].angle * (float)M_PI / 180.0f)) * ((float)180.0f / M_PI));
+            if(found_blobs_size == 1){
+                // if only one blob, just use that angle
+                ret.line[0] = found_blobs[0].angle;
+            }else{
+                // the true direction of the line should be the average of the two "extremities"
+                // in other words, the average of the first and last blob
+                // circular mean function (degrees): mean = atan2(sin(a) + sin(b), cos(a) + cos(b)) * (180/pi)
+                ret.line[0] = wrap_deg(circular_mean_deg(found_blobs[0].angle, found_blobs[found_blobs_size - 1].angle));
+            }
 
             // Calculate distance of the line
             float d_theta = fabsf(found_blobs[0].angle - found_blobs[found_blobs_size - 1].angle);
@@ -666,4 +685,17 @@ static inline float wrap_deg(float a){
     while(a < 0.0f) a += 360.0f;
     while(a >= 360.0f) a -= 360.0f;
     return a;
+}
+
+static inline float circular_mean_deg(float a, float b){
+    /*
+    Function to calculate the circular mean of two angles in degrees
+    Args:
+    a -> angle 1 (degrees)
+    b -> angle 2 (degrees)
+
+    Returns:
+    float -> circular mean of a and b (degrees) [-180, 180)
+    */
+    return atan2(sinf(a * (float)M_PI / 180.0f) + sinf(b * (float)M_PI / 180.0f), cosf(a * (float)M_PI / 180.0f) + cosf(b * (float)M_PI / 180.0f)) * ((float)180.0f / M_PI);
 }
